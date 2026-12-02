@@ -99,8 +99,12 @@ function equalHex(left: string, right: string): boolean {
   return difference === 0;
 }
 
-async function verifyStripeSignature(rawBody: string, header: string | null): Promise<boolean> {
-  const signingSecret = Deno.env.get("STRIPE_WEBHOOK_SECRET");
+async function verifyStripeSignature(
+  rawBody: string,
+  header: string | null,
+  secretName: string
+): Promise<boolean> {
+  const signingSecret = Deno.env.get(secretName);
   if (!signingSecret || !header) return false;
   const values = header.split(",").map((part) => part.trim().split("=", 2));
   const timestamp = values.find(([key]) => key === "t")?.[1];
@@ -123,8 +127,8 @@ function stripeCustomer(value: unknown): string {
   return "";
 }
 
-async function applyWebhook(context: ApiContext): Promise<Response> {
-  if (!(await verifyStripeSignature(context.rawBody, context.request.headers.get("stripe-signature")))) {
+async function applyWebhook(context: ApiContext, secretName: string): Promise<Response> {
+  if (!(await verifyStripeSignature(context.rawBody, context.request.headers.get("stripe-signature"), secretName))) {
     return new Response("Webhook Error: firma inválida", { status: 400 });
   }
   let event: Record<string, unknown>;
@@ -160,5 +164,6 @@ async function applyWebhook(context: ApiContext): Promise<Response> {
 export const billingRoutes: Route[] = [
   { method: "POST", path: "/billing/create-checkout-session", auth: true, handler: createCheckout },
   { method: "POST", path: "/billing/create-portal-session", auth: true, handler: createPortal },
-  { method: "POST", path: "/billing/webhook", handler: applyWebhook }
+  { method: "POST", path: "/billing/webhook", handler: (context) => applyWebhook(context, "STRIPE_WEBHOOK_SECRET") },
+  { method: "POST", path: "/billing/webhook/live", handler: (context) => applyWebhook(context, "STRIPE_WEBHOOK_SECRET_LIVE") }
 ];
