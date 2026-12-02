@@ -36,6 +36,7 @@ const allowedOrigins = new Set([
   "https://www.misfinanzas.es",
   "https://mis-finanzas-app.vercel.app",
   "https://mis-finanzas-app-nine.vercel.app",
+  "https://mis-finanzas-app-git-codex-supabase-migration-hgfon.vercel.app",
   "https://traec4kjypht.vercel.app",
   "http://localhost:5173",
   "http://localhost:5176",
