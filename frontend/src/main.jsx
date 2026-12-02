@@ -7,7 +7,7 @@ import App from "./App.jsx";
 
 const GOOGLE_CLIENT_ID =
   import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-  "171660081920-a9sf06jr6p6e5r9lor92vu5tspsh52tt.apps.googleusercontent.com";
+  "935222219113-4s706qj49n5g446tslthdijdbfjut3qo.apps.googleusercontent.com";
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
