@@ -28,7 +28,7 @@ export function serverApiKey(): string | null {
 export function eq(value: string | number | boolean): string {
   if (typeof value !== "string") return `eq.${value}`;
   const escaped = value.replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
-  return `eq."${escaped}"`;
+  return /[",\\():]/.test(value) ? `eq."${escaped}"` : `eq.${value}`;
 }
 
 export function isNull(): string {

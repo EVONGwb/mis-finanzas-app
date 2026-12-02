@@ -170,7 +170,8 @@ export const authRoutes: Route[] = [
       const password = value(context.body, "password");
       if (!email || !password) throw new ApiError(400, "Falta email o contraseña");
       const user = await findByEmail(context, email);
-      if (!user?.password_hash || !(await bcrypt.compare(password, user.password_hash))) {
+      const passwordMatches = user?.password_hash ? await bcrypt.compare(password, user.password_hash) : false;
+      if (!passwordMatches) {
         throw new ApiError(401, "Credenciales inválidas");
       }
       const token = await signToken({ sub: user.id });

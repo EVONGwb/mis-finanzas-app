@@ -34,21 +34,21 @@ Se archivaron y restauraron en Supabase las 215 jornadas y sus 2 empresas en el 
 
 ## API y entorno de prueba
 
-1. Las rutas Express de auth, usuarios/admin, auditoria, horas/cobros, gastos, banco, gastos mensuales, hogar, prestamos, resumen y facturacion tienen port en `supabase/functions/api/`. La Edge Function `api` esta activa en version 2.
+1. Las rutas Express de auth, usuarios/admin, auditoria, horas/cobros, gastos, banco, gastos mensuales, hogar, prestamos, resumen y facturacion tienen port en `supabase/functions/api/`. La Edge Function `api` esta activa en version 6. Se corrigio el formato de filtros PostgREST: las comillas alrededor de todos los valores impedían localizar usuarios y registros por ID.
 2. Se preserva el JWT HS256 propio y la cookie `mf_session`; la API verifica propiedad/rol en servidor. Las tablas expuestas mantienen RLS y el cliente de navegador nunca usa clave secreta.
 3. La migracion remota `20261202012150_bank_financial_atomic_ops` esta aplicada. Instala operaciones atomicas para cierres/reset de banco, gastos/cobros y confirmaciones de gastos mensuales; agrega movimientos relacionados unicos y rate limit global y de consultas publicas persistente.
 4. Los secretos de runtime necesarios (`CORS_ORIGINS`, `FRONTEND_URL`, `GOOGLE_CLIENT_ID`, `JWT_SECRET` y las tres variables de Stripe) estan configurados en Supabase sin modificar los secretos de Render.
-5. Verificado en red: API health con Postgres (200), sesion anonima (200), CORS de produccion `www.misfinanzas.es` (204), CORS del preview `mis-finanzas-app-git-codex-supabase-migration-hgfon.vercel.app` (204), rechazo de login y webhook invalidos (401/400), rutas protegidas sin sesion (401), y codigos publicos invalidos (400). Las RPC de rate limit, gasto y cobro pasaron en transacciones revertidas.
+5. Verificado en red: API health con Postgres (200), sesion anonima (200), CORS de produccion `www.misfinanzas.es` (204), CORS del preview `mis-finanzas-app-git-codex-supabase-migration-hgfon.vercel.app` (204), rechazo de webhook invalido (400), rutas protegidas sin sesion (401), y codigos publicos invalidos (400). La autenticacion sintetica completa (`/auth/login` y `/auth/me`) y los flujos API de empresas, horas, ingresos, gastos, cobros y Banco pasaron contra Supabase. El smoke test creo y elimino registros temporales y verifico un cobro de 125,95 EUR en Banco, incluida la eliminacion del movimiento de un gasto eliminado. Login y lectura autenticada por ID se repitieron correctamente en la version 6.
 6. La reconciliacion actual de Atlas `mis_finanzas_db` confirma 15/15 documentos importados, IDs iguales, `updatedAt` igual en users/companies/homes/incomes/expenses, totales de ingresos y gastos coincidentes y cero referencias huerfanas. La base auxiliar `test` aporta el lote separado de 215 jornadas recuperadas; no se mezclaran a ciegas otros datos de prueba asociados a cuentas reales.
 7. El build de frontend paso en local y en Vercel (`npm run lint` y `npm run build`). `VITE_API_BASE` en Vercel apunta a Supabase. El preview protegido `https://mis-finanzas-app-git-codex-supabase-migration-hgfon.vercel.app` (`dpl_2oqvzQTTqKt12AT75MnMm3p7pVFT`) sirve HTML y bundle (200); el bundle contiene la URL Supabase y no la URL Render. Vercel reporto 27 vulnerabilidades de dependencias (1 baja, 8 moderadas, 17 altas y 1 critica); revisar antes de promover.
-8. La terminal fallo dos veces al resolver DNS en una prueba HTTP autenticada; ambas cuentas efimeras se limpiaron y la consulta posterior confirma cero usuarios temporales. Health y CORS responden, pero aun falta repetir desde red estable el login autenticado y una escritura real. Google OAuth real tampoco se ha probado.
+8. Las cuentas sinteticas y sus datos de prueba se eliminaron; la consulta de verificacion confirmo cero cuentas y empresas temporales. Google OAuth real y un inicio de sesion con una cuenta real aun no se han probado.
 9. Render y Mongo siguen activos como origen operativo y rollback; no se han apagado ni cambiado.
 
 La Edge Function esta activa y el preview apunta a Supabase; produccion sigue en el deployment anterior y no se ha cambiado el webhook de Stripe. No se ha cortado produccion ni se han apagado Render o MongoDB.
 
 ## Pendiente antes del corte de produccion
 
-- Promover un build de produccion nuevo solo tras completar login autenticado, OAuth de Google y los flujos principales desde el preview.
+- Promover un build de produccion nuevo solo tras probar OAuth de Google y validar el frontend completo desde el preview con una cuenta autorizada.
 - Revisar el informe de 27 vulnerabilidades del build y resolver o documentar las criticas/altas antes del despliegue de produccion.
 - Cambiar y probar el webhook de Stripe para `https://qrrbzckfrzghxaygwouo.supabase.co/functions/v1/api/billing/webhook`.
 - Antes de promover: detener temporalmente escrituras, comparar el delta final de Atlas con Supabase y confirmar el plan de rollback. Mantener Render y Atlas disponibles durante la verificacion.
