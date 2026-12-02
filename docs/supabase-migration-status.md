@@ -40,7 +40,7 @@ Se archivaron y restauraron en Supabase las 215 jornadas y sus 2 empresas en el 
 4. Los secretos de runtime necesarios (`CORS_ORIGINS`, `FRONTEND_URL`, `GOOGLE_CLIENT_ID`, `JWT_SECRET` y las tres variables de Stripe) estan configurados en Supabase sin modificar los secretos de Render.
 5. Verificado en red: API health con Postgres (200), sesion anonima (200), CORS de produccion `www.misfinanzas.es` (204), CORS del preview `mis-finanzas-app-git-codex-supabase-migration-hgfon.vercel.app` (204), rechazo de login y webhook invalidos (401/400), rutas protegidas sin sesion (401), y codigos publicos invalidos (400). Las RPC de rate limit, gasto y cobro pasaron en transacciones revertidas.
 6. La reconciliacion actual de Atlas `mis_finanzas_db` confirma 15/15 documentos importados, IDs iguales, `updatedAt` igual en users/companies/homes/incomes/expenses, totales de ingresos y gastos coincidentes y cero referencias huerfanas. La base auxiliar `test` aporta el lote separado de 215 jornadas recuperadas; no se mezclaran a ciegas otros datos de prueba asociados a cuentas reales.
-7. El build previo de frontend paso (`npm run lint` y `npm run build`). `VITE_API_BASE` en Vercel apunta a Supabase. El preview protegido `https://mis-finanzas-app-git-codex-supabase-migration-hgfon.vercel.app` (`dpl_CW9ytYwfvHe2vPgjTcqPTtkuGKnx`) sirve HTML y bundle (200); el bundle contiene la URL Supabase y no la URL Render.
+7. El build de frontend paso en local y en Vercel (`npm run lint` y `npm run build`). `VITE_API_BASE` en Vercel apunta a Supabase. El preview protegido `https://mis-finanzas-app-git-codex-supabase-migration-hgfon.vercel.app` (`dpl_2oqvzQTTqKt12AT75MnMm3p7pVFT`) sirve HTML y bundle (200); el bundle contiene la URL Supabase y no la URL Render. Vercel reporto 27 vulnerabilidades de dependencias (1 baja, 8 moderadas, 17 altas y 1 critica); revisar antes de promover.
 8. La terminal fallo dos veces al resolver DNS en una prueba HTTP autenticada; ambas cuentas efimeras se limpiaron y la consulta posterior confirma cero usuarios temporales. Health y CORS responden, pero aun falta repetir desde red estable el login autenticado y una escritura real. Google OAuth real tampoco se ha probado.
 9. Render y Mongo siguen activos como origen operativo y rollback; no se han apagado ni cambiado.
 
@@ -49,6 +49,7 @@ La Edge Function esta activa y el preview apunta a Supabase; produccion sigue en
 ## Pendiente antes del corte de produccion
 
 - Promover un build de produccion nuevo solo tras completar login autenticado, OAuth de Google y los flujos principales desde el preview.
+- Revisar el informe de 27 vulnerabilidades del build y resolver o documentar las criticas/altas antes del despliegue de produccion.
 - Cambiar y probar el webhook de Stripe para `https://qrrbzckfrzghxaygwouo.supabase.co/functions/v1/api/billing/webhook`.
 - Antes de promover: detener temporalmente escrituras, comparar el delta final de Atlas con Supabase y confirmar el plan de rollback. Mantener Render y Atlas disponibles durante la verificacion.
 
