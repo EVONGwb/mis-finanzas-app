@@ -1,14 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
 import { apiFetch } from "../../lib/api";
 import { getToken } from "../../lib/auth";
-import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
-import { Table, TableRow, TableCell } from "../../components/ui/Table";
 import { Modal } from "../../components/ui/Modal";
 import { Badge } from "../../components/ui/Badge";
 import { useCurrency } from "../../context/CurrencyContext";
-import { Plus, CheckCircle, Clock, Trash2, Edit2 } from "lucide-react";
+import { Plus, Trash2, Edit2, CalendarDays, Check, Clock3 } from "lucide-react";
 
 export default function MonthlyExpenses({ month, year, onUpdate }) {
   const { formatCurrency } = useCurrency();
@@ -77,7 +75,7 @@ export default function MonthlyExpenses({ month, year, onUpdate }) {
   };
 
   const handleDeleteTemplate = async (id) => {
-    // Eliminar confirmación directa
+    if (!window.confirm("¿Eliminar esta plantilla de gastos fijos?")) return;
     try {
       await apiFetch(`/monthly-expenses/templates/${id}`, { method: "DELETE", token: getToken() });
       fetchData();
@@ -112,7 +110,7 @@ export default function MonthlyExpenses({ month, year, onUpdate }) {
       setConfirmModalOpen(true); // Open modal to edit amount
     } else {
       // Direct confirm if fixed
-      if (window.confirm(`¿Confirmar pago de ${item.name} por $${item.defaultAmount}?`)) {
+      if (window.confirm(`¿Confirmar el pago de ${item.name} por ${formatCurrency(item.defaultAmount)}?`)) {
         executeConfirm(item.templateId, item.defaultAmount);
       }
     }
@@ -145,64 +143,53 @@ export default function MonthlyExpenses({ month, year, onUpdate }) {
   };
 
   return (
-    <div className="animate-fade-in">
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "1rem" }}>
-        <Button onClick={() => { resetTemplateForm(); setIsTemplateModalOpen(true); }} variant="danger">
-          <Plus size={16} style={{ marginRight: "0.5rem" }} /> Nueva Plantilla
+    <div className="expenses-fixed-view">
+      <div className="expenses-fixed-header">
+        <div>
+          <h2>Pagos recurrentes</h2>
+          <p>Revisa lo previsto y confirma cada pago cuando lo realices.</p>
+        </div>
+        <Button onClick={() => { resetTemplateForm(); setIsTemplateModalOpen(true); }}>
+          <Plus size={16} /> Nueva plantilla
         </Button>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+      <div className="expenses-fixed-list">
         {loading ? (
-          <div style={{ textAlign: "center", padding: "2rem", color: "var(--color-text-secondary)" }}>Cargando...</div>
+          <div className="expenses-empty-state">Cargando gastos fijos…</div>
         ) : expenses.length === 0 ? (
-          <div style={{ textAlign: "center", padding: "2rem", color: "var(--color-text-secondary)" }}>
-            No hay gastos mensuales configurados. Crea una plantilla.
+          <div className="expenses-empty-state">
+            <span className="expenses-empty-icon"><CalendarDays size={20} /></span>
+            <strong>Aún no tienes gastos fijos</strong>
+            <span>Crea una plantilla para recordar alquileres, recibos y otros pagos recurrentes.</span>
           </div>
         ) : (
           expenses.map(item => (
-            <Card key={item.templateId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1rem", borderLeft: item.status === "confirmed" ? "4px solid var(--color-success)" : "4px solid var(--color-warning)" }}>
-              <div style={{ flex: 1 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.25rem" }}>
-                  <span style={{ fontWeight: 600, fontSize: "1rem" }}>{item.name}</span>
+            <article key={item.templateId} className={`expenses-fixed-row ${item.status === "confirmed" ? "confirmed" : "pending"}`}>
+              <span className={`expenses-fixed-state-icon ${item.status === "confirmed" ? "confirmed" : "pending"}`}>
+                {item.status === "confirmed" ? <Check size={18} /> : <Clock3 size={18} />}
+              </span>
+              <div className="expenses-fixed-details">
+                <div className="expenses-fixed-name">
+                  <strong>{item.name}</strong>
                   {item.isVariable && <Badge variant="outline">Variable</Badge>}
                 </div>
-                <div style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
-                  Día {item.dueDay} • {item.category}
-                </div>
+                <span>Día {item.dueDay} <i aria-hidden="true">·</i> {item.category}</span>
               </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                <div style={{ textAlign: "right" }}>
-                  <div style={{ fontWeight: "bold", fontSize: "1.1rem", color: item.status === "confirmed" ? "var(--color-success)" : "var(--color-text)" }}>
-                    {formatCurrency(item.amount)}
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: item.status === "confirmed" ? "var(--color-success)" : "var(--color-warning)" }}>
-                    {item.status === "confirmed" ? "Pagado ✅" : "Pendiente ⏳"}
-                  </div>
-                </div>
-
+              <div className="expenses-fixed-amount">
+                <strong>{formatCurrency(item.amount)}</strong>
+                <span>{item.status === "confirmed" ? "Pagado" : "Pendiente"}</span>
+              </div>
+              <div className="expenses-fixed-actions">
                 {item.status === "pending" ? (
-                  <Button size="sm" variant="outline" onClick={() => handleClickConfirm(item)} style={{ borderColor: "var(--color-success)", color: "var(--color-success)" }}>
-                    Confirmar
-                  </Button>
+                  <Button size="sm" onClick={() => handleClickConfirm(item)}>Confirmar pago</Button>
                 ) : (
-                  <Button size="sm" variant="ghost" onClick={() => handleRevoke(item.instanceId)} style={{ color: "var(--color-text-secondary)" }} title="Deshacer pago">
-                    ↩
-                  </Button>
+                  <button className="expenses-icon-button" type="button" onClick={() => handleRevoke(item.instanceId)} title="Deshacer pago" aria-label={`Deshacer pago de ${item.name}`}>↩</button>
                 )}
-                
-                {/* Edit & Delete Template Buttons */}
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <button onClick={() => openEditTemplate(item)} style={{ background: "none", border: "none", cursor: "pointer", opacity: 0.5 }} title="Editar">
-                    <Edit2 size={16} />
-                  </button>
-                  <button onClick={() => handleDeleteTemplate(item.templateId)} style={{ background: "none", border: "none", cursor: "pointer", opacity: 0.5, color: "var(--color-danger)" }} title="Eliminar sin confirmar">
-                    <Trash2 size={16} />
-                  </button>
-                </div>
+                <button className="expenses-icon-button" type="button" onClick={() => openEditTemplate(item)} title="Editar plantilla" aria-label={`Editar ${item.name}`}><Edit2 size={15} /></button>
+                <button className="expenses-icon-button danger" type="button" onClick={() => handleDeleteTemplate(item.templateId)} title="Eliminar plantilla" aria-label={`Eliminar ${item.name}`}><Trash2 size={15} /></button>
               </div>
-            </Card>
+            </article>
           ))
         )}
       </div>
@@ -212,7 +199,7 @@ export default function MonthlyExpenses({ month, year, onUpdate }) {
         <form onSubmit={handleSaveTemplate} style={{ display: "grid", gap: "1rem" }}>
           <Input label="Nombre del Gasto" value={templateForm.name} onChange={(e) => setTemplateForm({...templateForm, name: e.target.value})} required placeholder="Ej: Alquiler" />
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem" }}>
-            <Input label="Importe Base ($)" type="number" value={templateForm.defaultAmount} onChange={(e) => setTemplateForm({...templateForm, defaultAmount: e.target.value})} required />
+            <Input label={`Importe base (${formatCurrency(0).replace(/[\d\s.,]/g, "").trim()})`} type="number" min="0" step="0.01" value={templateForm.defaultAmount} onChange={(e) => setTemplateForm({...templateForm, defaultAmount: e.target.value})} required />
             <Input label="Día de Cobro" type="number" min="1" max="31" value={templateForm.dueDay} onChange={(e) => setTemplateForm({...templateForm, dueDay: e.target.value})} required />
           </div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>

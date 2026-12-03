@@ -689,6 +689,45 @@ async function createExpense(context: ApiContext): Promise<Response> {
   return ok(expenseFromRow(expense), 201);
 }
 
+async function updateExpense(context: ApiContext): Promise<Response> {
+  const userId = currentUserId(context);
+  const [existing] = await context.db.select<Row>("expenses", {
+    select: "*", id: eq(context.params.id), user_id: eq(userId), limit: "1"
+  });
+  if (!existing) throw new ApiError(404, "Gasto no encontrado");
+  if (existing.expense_type !== "daily") {
+    throw new ApiError(400, "Este gasto no se puede editar desde movimientos");
+  }
+  if (has(context.body.type) && text(context.body.type) !== "daily") {
+    throw new ApiError(400, "Este gasto no se puede editar desde movimientos");
+  }
+
+  const date = has(context.body.date) ? validDate(context.body.date) : String(existing.expense_date);
+  const amount = has(context.body.amount)
+    ? money(context.body.amount, "amount", false)
+    : Number(existing.amount);
+  const category = has(context.body.category)
+    ? (text(context.body.category, "general") || "general")
+    : String(existing.category || "general");
+  const concept = has(context.body.concept) ? text(context.body.concept) : String(existing.concept || "");
+  const paymentMethod = has(context.body.paymentMethod)
+    ? (text(context.body.paymentMethod, "cash") || "cash")
+    : String(existing.payment_method || "cash");
+
+  const expense = await context.db.rpc<Row>("financial_update_expense", {
+    p_user_id: userId,
+    p_expense_id: context.params.id,
+    p_date: date,
+    p_amount: amount,
+    p_category: category,
+    p_concept: concept,
+    p_payment_method: paymentMethod,
+    p_movement_id: objectId()
+  });
+  if (!expense?.id) throw new ApiError(500, "No se pudo actualizar el gasto");
+  return ok(expenseFromRow(expense));
+}
+
 async function deleteExpense(context: ApiContext): Promise<Response> {
   const userId = currentUserId(context);
   const result = await context.db.rpc<{ deleted: boolean; expense: Row }>("financial_delete_expense", {
@@ -792,6 +831,7 @@ export const financialRoutes: Route[] = [
   { method: "POST", path: "/income-receipts", auth: true, handler: guarded(upsertIncomeReceipt) },
   { method: "GET", path: "/expenses", auth: true, handler: guarded(listExpenses) },
   { method: "POST", path: "/expenses", auth: true, handler: guarded(createExpense) },
+  { method: "PATCH", path: "/expenses/:id", auth: true, handler: guarded(updateExpense) },
   { method: "POST", path: "/expenses/reset", auth: true, handler: guarded(resetExpenses) },
   { method: "DELETE", path: "/expenses/:id", auth: true, handler: guarded(deleteExpense) },
   { method: "GET", path: "/summary", auth: true, handler: guarded(getSummary) }
