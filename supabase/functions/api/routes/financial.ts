@@ -121,7 +121,10 @@ function workEntryFromRow(row: Row, company?: Record<string, unknown> | string |
     company: company === undefined ? row.company_id : company,
     date: row.work_date,
     hours: Number(row.hours),
+    normalHours: Number(row.normal_hours ?? row.hours ?? 0),
+    nightHours: Number(row.night_hours ?? 0),
     hourlyRate: Number(row.hourly_rate ?? 0),
+    nightHourlyRate: Number(row.night_hourly_rate ?? 0),
     total: Number(row.total ?? 0),
     notes: row.notes ?? undefined,
     createdAt: row.created_at,
@@ -192,6 +195,14 @@ function effectiveRate(company: Row, month: number, year: number): number {
   return Number(override?.hourlyRateDefault ?? company.hourly_rate_default ?? 0);
 }
 
+function effectiveNightRate(company: Row, month: number, year: number): number {
+  const overrides = Array.isArray(company.monthly_overrides) ? company.monthly_overrides : [];
+  const override = overrides.find((item) => item && typeof item === "object" &&
+    Number((item as Record<string, unknown>).month) === month &&
+    Number((item as Record<string, unknown>).year) === year) as Record<string, unknown> | undefined;
+  return Number(override?.nightHourlyRateDefault ?? company.night_hourly_rate_default ?? 0);
+}
+
 async function findOwnedCompany(context: ApiContext, id: string): Promise<Row | null> {
   const userId = currentUserId(context);
   const rows = await context.db.select<Row>("companies", {
@@ -237,7 +248,7 @@ async function syncWorkEntriesRates(context: ApiContext, userId: string, from?: 
   const companyById = new Map(companies.map((company) => [company.id, company]));
   const lockedPeriods = new Set(closings.filter((closing) => closing.is_locked === true)
     .map((closing) => `${Number(closing.year)}-${Number(closing.month)}`));
-  const updates: Array<{ id: string; hourly_rate: number; total: number }> = [];
+  const updates: Array<{ id: string; hourly_rate: number; night_hourly_rate: number; total: number }> = [];
 
   for (const entry of entries) {
     const { month, year } = datePeriod(String(entry.work_date));
@@ -245,16 +256,19 @@ async function syncWorkEntriesRates(context: ApiContext, userId: string, from?: 
     const company = companyById.get(String(entry.company_id));
     if (!company) continue;
     const rate = effectiveRate(company, month, year);
-    const total = Number((Number(entry.hours) * rate).toFixed(2));
-    if (Number(entry.hourly_rate) !== rate || Number(entry.total) !== total) {
-      updates.push({ id: entry.id, hourly_rate: rate, total });
+    const nightRate = effectiveNightRate(company, month, year);
+    const normalHours = Number(entry.normal_hours ?? entry.hours ?? 0);
+    const nightHours = Number(entry.night_hours ?? 0);
+    const total = Number((normalHours * rate + nightHours * nightRate).toFixed(2));
+    if (Number(entry.hourly_rate) !== rate || Number(entry.night_hourly_rate ?? 0) !== nightRate || Number(entry.total) !== total) {
+      updates.push({ id: entry.id, hourly_rate: rate, night_hourly_rate: nightRate, total });
     }
   }
 
   for (let index = 0; index < updates.length; index += 8) {
     await Promise.all(updates.slice(index, index + 8).map((patch) => context.db.update("work_entries", {
       id: eq(patch.id), user_id: eq(userId)
-    }, { hourly_rate: patch.hourly_rate, total: patch.total })));
+    }, { hourly_rate: patch.hourly_rate, night_hourly_rate: patch.night_hourly_rate, total: patch.total })));
   }
 }
 
@@ -377,7 +391,7 @@ async function updateCompany(context: ApiContext): Promise<Response> {
     if (has(context.body.limitRule)) patch.limit_rule = mergeObject(company.limit_rule, context.body.limitRule);
   }
 
-  if (has(context.body.hourlyRateDefault)) {
+  if (has(context.body.hourlyRateDefault) || has(context.body.nightHourlyRateDefault)) {
     if (selectedPeriod && await monthIsLocked(context, userId, selectedPeriod.month, selectedPeriod.year)) {
       throw new ApiError(403, "El mes está cerrado y no se puede modificar.");
     }
@@ -387,12 +401,21 @@ async function updateCompany(context: ApiContext): Promise<Response> {
       const end = new Date(Date.UTC(selectedPeriod.year, selectedPeriod.month, 1)).toISOString();
       query = { ...query, work_date: `gte.${start}`, and: `(work_date.lt.${end})` };
     }
-    const entries = await context.db.select<Row>("work_entries", { select: "id,hours", ...query });
-    const nextRate = money(context.body.hourlyRateDefault, "Precio/hora");
+    const entries = await context.db.select<Row>("work_entries", { select: "id,work_date,hours,normal_hours,night_hours", ...query });
+    const rateCompany = { ...company, ...patch } as Row;
     for (let index = 0; index < entries.length; index += 8) {
-      await Promise.all(entries.slice(index, index + 8).map((entry) => context.db.update("work_entries", {
-        id: eq(entry.id), user_id: eq(userId)
-      }, { hourly_rate: nextRate, total: Number((Number(entry.hours) * nextRate).toFixed(2)) })));
+      await Promise.all(entries.slice(index, index + 8).map((entry) => {
+        const entryPeriod = selectedPeriod || datePeriod(String(entry.work_date));
+        const hourlyRate = effectiveRate(rateCompany, entryPeriod.month, entryPeriod.year);
+        const nightHourlyRate = effectiveNightRate(rateCompany, entryPeriod.month, entryPeriod.year);
+        const normalHours = Number(entry.normal_hours ?? entry.hours ?? 0);
+        const nightHours = Number(entry.night_hours ?? 0);
+        return context.db.update("work_entries", { id: eq(entry.id), user_id: eq(userId) }, {
+          hourly_rate: hourlyRate,
+          night_hourly_rate: nightHourlyRate,
+          total: Number((normalHours * hourlyRate + nightHours * nightHourlyRate).toFixed(2))
+        });
+      }));
     }
   }
 
@@ -470,6 +493,8 @@ async function workEntryStats(context: ApiContext): Promise<Response> {
   ]);
   const companyById = new Map(companies.map((company) => [company.id, company]));
   const totalHours = entries.reduce((sum, entry) => sum + Number(entry.hours || 0), 0);
+  const normalHours = entries.reduce((sum, entry) => sum + Number(entry.normal_hours ?? entry.hours ?? 0), 0);
+  const nightHours = entries.reduce((sum, entry) => sum + Number(entry.night_hours || 0), 0);
   const totalEarnings = entries.reduce((sum, entry) => sum + Number(entry.total || 0), 0);
   const days = new Set(entries.map((entry) => String(entry.work_date).slice(0, 10)));
   const groups = new Map<string, { totalHours: number; totalEarnings: number }>();
@@ -487,6 +512,8 @@ async function workEntryStats(context: ApiContext): Promise<Response> {
   })).sort((a, b) => b.totalEarnings - a.totalEarnings);
   return ok({
     totalHours,
+    normalHours,
+    nightHours,
     totalEarnings,
     dailyAverage: totalEarnings / Math.max(days.size, 1),
     topCompany: byCompany[0] || null,
@@ -498,19 +525,28 @@ async function createWorkEntry(context: ApiContext): Promise<Response> {
   const userId = currentUserId(context);
   const companyId = text(context.body.companyId);
   const date = validDate(context.body.date);
-  const hours = money(context.body.hours, "Horas", false);
+  const hasSplitHours = has(context.body.normalHours) || has(context.body.nightHours);
+  const normalHours = hasSplitHours
+    ? money(context.body.normalHours ?? 0, "Horas normales")
+    : money(context.body.hours, "Horas", false);
+  const nightHours = hasSplitHours ? money(context.body.nightHours ?? 0, "Horas nocturnas") : 0;
+  const hours = Number((normalHours + nightHours).toFixed(2));
+  if (hours < 0.1) throw new ApiError(400, "Introduce al menos 0,1 horas de trabajo");
   if (hours > 24) throw new ApiError(400, "No puedes trabajar más de 24h en un día");
   if (!companyId) throw new ApiError(400, "Faltan campos obligatorios");
   const company = await findOwnedCompany(context, companyId);
   if (!company) throw new ApiError(404, "Empresa no encontrada");
   const { month, year } = datePeriod(date);
   if (await monthIsLocked(context, userId, month, year)) throw new ApiError(403, "El mes está cerrado y no se puede modificar.");
-  const hourlyRate = has(context.body.hourlyRate) ? money(context.body.hourlyRate, "Precio/hora") : 0;
+  const hourlyRate = effectiveRate(company, month, year);
+  const nightHourlyRate = effectiveNightRate(company, month, year);
   const notes = text(context.body.notes);
   if (notes.length > 500) throw new ApiError(400, "Las notas son demasiado largas");
   const inserted = await context.db.insert<Row>("work_entries", {
-    id: objectId(), user_id: userId, company_id: company.id, work_date: date, hours, hourly_rate: hourlyRate,
-    total: Number((hours * hourlyRate).toFixed(2)), notes: notes || null
+    id: objectId(), user_id: userId, company_id: company.id, work_date: date, hours,
+    normal_hours: normalHours, night_hours: nightHours,
+    hourly_rate: hourlyRate, night_hourly_rate: nightHourlyRate,
+    total: Number((normalHours * hourlyRate + nightHours * nightHourlyRate).toFixed(2)), notes: notes || null
   });
   if (!inserted[0]) throw new ApiError(500, "No se pudo guardar el registro");
   return ok(workEntryFromRow(inserted[0]), 201);
@@ -536,10 +572,26 @@ async function updateWorkEntry(context: ApiContext): Promise<Response> {
     }
     patch.work_date = date;
   }
-  if (has(context.body.hours)) {
+  const hasSplitHours = has(context.body.normalHours) || has(context.body.nightHours);
+  if (hasSplitHours) {
+    const normalHours = has(context.body.normalHours)
+      ? money(context.body.normalHours, "Horas normales")
+      : Number(entry.normal_hours ?? entry.hours ?? 0);
+    const nightHours = has(context.body.nightHours)
+      ? money(context.body.nightHours, "Horas nocturnas")
+      : Number(entry.night_hours ?? 0);
+    const hours = Number((normalHours + nightHours).toFixed(2));
+    if (hours < 0.1) throw new ApiError(400, "Introduce al menos 0,1 horas de trabajo");
+    if (hours > 24) throw new ApiError(400, "No puedes trabajar más de 24h en un día");
+    patch.normal_hours = normalHours;
+    patch.night_hours = nightHours;
+    patch.hours = hours;
+  } else if (has(context.body.hours)) {
     const hours = money(context.body.hours, "Horas", false);
     if (hours > 24) throw new ApiError(400, "No puedes trabajar más de 24h en un día");
     patch.hours = hours;
+    patch.normal_hours = hours;
+    patch.night_hours = 0;
   }
   if (has(context.body.hourlyRate)) patch.hourly_rate = money(context.body.hourlyRate, "Precio/hora");
   if (has(context.body.notes)) {
@@ -547,8 +599,18 @@ async function updateWorkEntry(context: ApiContext): Promise<Response> {
     if (notes.length > 500) throw new ApiError(400, "Las notas son demasiado largas");
     patch.notes = notes || null;
   }
-  if (has(patch.hours) || has(patch.hourly_rate)) {
-    patch.total = Number((Number(patch.hours ?? entry.hours) * Number(patch.hourly_rate ?? entry.hourly_rate)).toFixed(2));
+  if (has(patch.hours) || has(patch.hourly_rate) || has(patch.night_hourly_rate) || patch.work_date) {
+    const dateForRate = String(patch.work_date ?? entry.work_date);
+    const { month, year } = datePeriod(dateForRate);
+    const company = await findOwnedCompany(context, String(entry.company_id));
+    if (!company) throw new ApiError(404, "Empresa no encontrada");
+    patch.hourly_rate = has(context.body.hourlyRate)
+      ? Number(patch.hourly_rate)
+      : effectiveRate(company, month, year);
+    patch.night_hourly_rate = effectiveNightRate(company, month, year);
+    const normalHours = Number(patch.normal_hours ?? entry.normal_hours ?? entry.hours ?? 0);
+    const nightHours = Number(patch.night_hours ?? entry.night_hours ?? 0);
+    patch.total = Number((normalHours * Number(patch.hourly_rate) + nightHours * Number(patch.night_hourly_rate)).toFixed(2));
   }
   if (!Object.keys(patch).length) return ok(workEntryFromRow(entry));
   const updated = await context.db.update<Row>("work_entries", { id: eq(entry.id), user_id: eq(userId) }, patch);

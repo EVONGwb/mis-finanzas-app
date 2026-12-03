@@ -79,11 +79,16 @@ create table public.work_entries (
   company_id text not null references public.companies(id) on delete restrict,
   work_date timestamptz not null default now(),
   hours numeric not null check (hours >= 0.1 and hours <= 24),
+  normal_hours numeric not null default 0,
+  night_hours numeric not null default 0,
   hourly_rate numeric not null default 0 check (hourly_rate >= 0),
+  night_hourly_rate numeric not null default 0 check (night_hourly_rate >= 0),
   total numeric not null default 0,
   notes text check (length(notes) <= 500),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  constraint work_entries_day_night_hours_check
+    check (normal_hours >= 0 and night_hours >= 0 and normal_hours + night_hours <= 24)
 );
 create index work_entries_user_date_idx on public.work_entries (user_id, work_date desc);
 create index work_entries_company_date_idx on public.work_entries (company_id, work_date desc);

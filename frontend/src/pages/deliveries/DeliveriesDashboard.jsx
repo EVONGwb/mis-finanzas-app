@@ -5,9 +5,11 @@ import { Modal } from "../../components/ui/Modal";
 import { Input } from "../../components/ui/Input";
 import { Badge } from "../../components/ui/Badge";
 import { useCurrency } from "../../context/CurrencyContext";
+import "./deliveries-dashboard.css";
 import { 
   Briefcase, 
   Calendar as CalendarIcon, 
+  CalendarDays,
   Plus, 
   Trash2, 
   Edit2, 
@@ -17,8 +19,19 @@ import {
   Lock,
   AlertTriangle,
   Save,
-  Upload
+  Upload,
+  Clock3,
+  Moon,
+  List,
+  Building2
 } from "lucide-react";
+
+const COMPANY_COLORS = ["#45b8ff", "#ba8bff", "#ff8b72", "#f6b84a", "#39d6bb", "#f06ca8"];
+
+function colorForCompany(companyId = "") {
+  const hash = String(companyId).split("").reduce((total, char) => total + char.charCodeAt(0), 0);
+  return COMPANY_COLORS[hash % COMPANY_COLORS.length];
+}
 
 const MONEY_PATTERN = /-?\d{1,3}(?:[.\s]\d{3})*(?:[,.]\d{1,2})?|-?\d+(?:[,.]\d{1,2})?/g;
 
@@ -332,12 +345,15 @@ export default function DeliveriesDashboard() {
   const [receiptDrafts, setReceiptDrafts] = useState({});
   const [extraReceiptEnabled, setExtraReceiptEnabled] = useState({});
   const [savingCompanyId, setSavingCompanyId] = useState(null);
+  const [viewMode, setViewMode] = useState("calendar");
+  const [editingEntryId, setEditingEntryId] = useState(null);
+  const [savingEntry, setSavingEntry] = useState(false);
   
   // Form State
   const [entryForm, setEntryForm] = useState({
     companyId: "",
-    hours: "",
-    hourlyRate: "",
+    normalHours: "",
+    nightHours: "",
     notes: ""
   });
 
@@ -480,28 +496,73 @@ export default function DeliveriesDashboard() {
 
   const handleCreateEntry = async (e) => {
     e.preventDefault();
+    const normalHours = Number(entryForm.normalHours || 0);
+    const nightHours = Number(entryForm.nightHours || 0);
+    const hours = Number((normalHours + nightHours).toFixed(2));
+    if (hours < 0.1 || hours > 24) {
+      alert("Introduce entre 0,1 y 24 horas en total.");
+      return;
+    }
+
+    setSavingEntry(true);
     try {
-      await apiFetch("/work-entries", {
-        method: "POST",
+      await apiFetch(editingEntryId ? `/work-entries/${editingEntryId}` : "/work-entries", {
+        method: editingEntryId ? "PATCH" : "POST",
         body: {
-          ...entryForm,
-          hourlyRate: 0,
-          date: selectedDate.toLocaleDateString('en-CA') // Force YYYY-MM-DD local
+          companyId: entryForm.companyId,
+          normalHours,
+          nightHours,
+          hours,
+          notes: entryForm.notes,
+          date: ymdUTC(selectedDate)
         }
       });
-      
-      // Reset form but keep company if desired? For now reset all
+
       setEntryForm({
         companyId: "",
-        hours: "",
-        hourlyRate: "",
+        normalHours: "",
+        nightHours: "",
         notes: ""
       });
-      
-      fetchData();
+      setEditingEntryId(null);
+      setIsDetailsModalOpen(false);
+      await fetchData();
     } catch (error) {
       alert(error.message);
+    } finally {
+      setSavingEntry(false);
     }
+  };
+
+  const startNewEntry = (date = selectedDate) => {
+    setSelectedDate(date);
+    setEditingEntryId(null);
+    setEntryForm({
+      companyId: companies[0]?._id || "",
+      normalHours: "",
+      nightHours: "",
+      notes: ""
+    });
+    setIsDetailsModalOpen(true);
+  };
+
+  const startEditingEntry = (entry) => {
+    const date = new Date(entry.date);
+    setSelectedDate(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())));
+    setEditingEntryId(entry._id);
+    setEntryForm({
+      companyId: entry.company?._id || entry.company || "",
+      normalHours: String(entry.normalHours ?? entry.hours ?? ""),
+      nightHours: String(entry.nightHours ?? ""),
+      notes: entry.notes || ""
+    });
+    setIsDetailsModalOpen(true);
+  };
+
+  const changeMonth = (delta) => {
+    const next = new Date(currentDate.getFullYear(), currentDate.getMonth() + delta, 1);
+    setCurrentDate(next);
+    setSelectedDate(new Date(Date.UTC(next.getFullYear(), next.getMonth(), 1)));
   };
 
   const handleDelete = async (id) => {
@@ -748,20 +809,6 @@ export default function DeliveriesDashboard() {
       return days;
     }, [currentDate]);
 
-    const hasEntryOnDate = (date) => {
-      if (!date) return false;
-      const key = ymdUTC(date);
-      return entries.some(e => ymdUTC(new Date(e.date)) === key);
-    };
-
-    const getDayTotal = (date) => {
-      if (!date) return 0;
-      const key = ymdUTC(date);
-      return entries
-        .filter(e => ymdUTC(new Date(e.date)) === key)
-        .reduce((sum, e) => sum + (e.hours || 0), 0);
-    };
-
   const handleUnlockMonth = async (e) => {
     e.preventDefault();
     try {
@@ -806,6 +853,20 @@ export default function DeliveriesDashboard() {
     return totalHours / workedDays;
   }, [entries, stats]);
 
+  const normalHoursThisMonth = useMemo(() => entries.reduce(
+    (sum, entry) => sum + Number(entry.normalHours ?? entry.hours ?? 0), 0
+  ), [entries]);
+  const nightHoursThisMonth = useMemo(() => entries.reduce(
+    (sum, entry) => sum + Number(entry.nightHours || 0), 0
+  ), [entries]);
+  const workedDaysThisMonth = useMemo(() => new Set(entries.map((entry) => ymdUTC(new Date(entry.date)))).size, [entries]);
+  const monthlyEstimate = useMemo(() => entries.reduce((sum, entry) => sum + Number(entry.total || 0), 0), [entries]);
+  const formCompany = companies.find((company) => String(company._id) === String(entryForm.companyId));
+  const formEstimate = Number((
+    Number(entryForm.normalHours || 0) * Number(formCompany?.hourlyRateDefault || 0) +
+    Number(entryForm.nightHours || 0) * Number(formCompany?.nightHourlyRateDefault || 0)
+  ).toFixed(2));
+
   const saveReceipt = async (companyId) => {
     setSavingCompanyId(companyId);
     try {
@@ -832,200 +893,212 @@ export default function DeliveriesDashboard() {
   };
 
   return (
-    <div className="animate-fade-in" style={{ paddingBottom: "5rem", maxWidth: "1200px", margin: "0 auto" }}>
-      {loading && (
-        <div style={{ padding: "1rem", color: "var(--color-text-secondary)" }}>
-          Cargando...
-        </div>
-      )}
-      
-      {/* 1. Header & Controls */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        {/* Top Row: Title & Date Nav */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+    <div className="hours-page animate-fade-in">
+      <header className="hours-header">
+        <div className="hours-title-group">
+          <div className="hours-title-icon"><Briefcase size={23} /></div>
           <div>
-            <h1 style={{ fontSize: "1.5rem", fontWeight: "bold", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <Briefcase className="text-primary" size={24} /> 
-              H & C
-            </h1>
-            <p style={{ color: "var(--color-text-secondary)", fontSize: "0.875rem" }}>
-              {currentDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }).toUpperCase()}
-            </p>
-          </div>
-          
-          <div style={{ display: "flex", alignItems: "center", gap: "0.25rem", backgroundColor: "var(--color-surface)", borderRadius: "var(--radius-md)", padding: "0.25rem", border: "1px solid var(--color-border)" }}>
-             <button onClick={() => setCurrentDate(new Date(currentDate.setMonth(currentDate.getMonth() - 1)))} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text)", padding: "0.25rem" }}>
-              <ChevronLeft size={18} />
-            </button>
-            <span style={{ fontSize: "0.875rem", fontWeight: 600, minWidth: "80px", textAlign: "center" }}>
-              {currentDate.toLocaleDateString('es-ES', { month: 'short' })}
-            </span>
-            <button onClick={() => setCurrentDate(new Date(currentDate.setMonth(currentDate.getMonth() + 1)))} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--color-text)", padding: "0.25rem" }}>
-              <ChevronRight size={18} />
-            </button>
+            <p className="hours-eyebrow">JORNADAS Y COBROS</p>
+            <h1>Mis horas</h1>
+            <p className="hours-subtitle">Registra tus jornadas y consulta lo generado.</p>
           </div>
         </div>
+        <div className="hours-month-nav" aria-label="Cambiar mes">
+          <button type="button" title="Mes anterior" aria-label="Mes anterior" onClick={() => changeMonth(-1)}><ChevronLeft size={19} /></button>
+          <span>{currentDate.toLocaleDateString("es-ES", { month: "long", year: "numeric" })}</span>
+          <button type="button" title="Mes siguiente" aria-label="Mes siguiente" onClick={() => changeMonth(1)}><ChevronRight size={19} /></button>
+        </div>
+      </header>
 
-        {/* Bottom Row: Actions (Centered & Responsive) */}
-        <div style={{ display: "flex", justifyContent: "center", gap: "0.75rem", flexWrap: "wrap" }}>
-          {isMonthClosed ? (
-            <Button variant="outline" size="sm" onClick={() => setIsUnlockModalOpen(true)} style={{ borderColor: "var(--color-warning)", color: "var(--color-warning)" }}>
-              <Lock size={16} style={{ marginRight: "0.5rem" }} /> Mes Cerrado
+      <div className="hours-toolbar">
+        <div className="hours-toolbar-actions">
+          {isMonthClosed && (
+            <Button variant="outline" size="sm" onClick={() => setIsUnlockModalOpen(true)} className="hours-unlock-button">
+              <Lock size={16} /> Mes cerrado
             </Button>
-          ) : null}
-
+          )}
           <Button variant="outline" size="sm" onClick={() => { resetCompanyForm(); setIsCompanyModalOpen(true); }}>
-            Empresas
+            <Building2 size={16} /> Empresas
           </Button>
           <Button variant="outline" size="sm" onClick={() => setIsReceiptsModalOpen(true)}>
-            Cobros
+            <Save size={16} /> Cobros
           </Button>
           <Button variant="outline" size="sm" onClick={() => setIsSummaryModalOpen(true)}>
-            <FileText size={16} style={{ marginRight: "0.5rem" }} /> Resumen
+            <FileText size={16} /> Resumen
           </Button>
         </div>
+        <Button onClick={() => startNewEntry()} disabled={isMonthClosed || companies.length === 0}>
+          <Plus size={18} /> Añadir horas
+        </Button>
       </div>
-      
+
       {isMonthClosed && (
-        <div style={{ 
-          marginBottom: "1rem", padding: "0.75rem", 
-          backgroundColor: "var(--color-warning-bg)", border: "1px solid var(--color-warning)", 
-          borderRadius: "var(--radius-md)", color: "var(--color-warning)",
-          display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.875rem"
-        }}>
-          <Lock size={16} />
-          <span>Este mes está cerrado. Para editarlo, desbloquéalo con tu contraseña.</span>
-        </div>
+        <div className="hours-locked-notice"><Lock size={16} /> Este mes está cerrado. Desbloquéalo para editar jornadas.</div>
       )}
 
-      {/* 2. Minimal Summary Row (Space Saving) */}
-      <div style={{ 
-        display: "flex", 
-        justifyContent: "space-between", 
-        alignItems: "center", 
-        padding: "0.75rem 0.5rem", 
-        marginBottom: "1rem",
-        backgroundColor: "var(--color-surface)",
-        borderBottom: "1px solid var(--color-border)",
-        borderRadius: "var(--radius-md)",
-        gap: "0.5rem"
-      }}>
-        <div style={{ textAlign: "center", flex: 1 }}>
-          <span style={{ fontSize: "0.7rem", color: "var(--color-text-secondary)", display: "block", textTransform: "uppercase" }}>Cobrado</span>
-          <span style={{ fontSize: "1rem", fontWeight: "bold", color: "var(--color-success)" }}>
-            {formatCurrency(totalReceivedThisMonth)}
-          </span>
+      <section className="hours-metrics" aria-label="Resumen del mes">
+        <article className="hours-metric hours-metric-blue">
+          <span>Horas registradas</span>
+          <strong>{Number(stats?.totalHours || 0).toFixed(1)}<small> h</small></strong>
+          <em><Clock3 size={14} /> {normalHoursThisMonth.toFixed(1)} h normal · <Moon size={12} /> {nightHoursThisMonth.toFixed(1)} h noche</em>
+        </article>
+        <article className="hours-metric hours-metric-violet">
+          <span>Días trabajados</span>
+          <strong>{workedDaysThisMonth}</strong>
+          <em>Media de {avgHoursPerWorkedDay.toFixed(1)} h por día</em>
+        </article>
+        <article className="hours-metric hours-metric-amber">
+          <span>Generado estimado</span>
+          <strong>{formatCurrency(monthlyEstimate)}</strong>
+          <em>Bruto estimado según tarifas</em>
+        </article>
+        <article className="hours-metric hours-metric-coral">
+          <span>Cobrado</span>
+          <strong>{formatCurrency(totalReceivedThisMonth)}</strong>
+          <em>Importe real guardado en Banco</em>
+        </article>
+      </section>
+
+      <div className="hours-view-row">
+        <div className="hours-view-tabs" role="tablist" aria-label="Vista de jornadas">
+          <button type="button" role="tab" aria-selected={viewMode === "calendar"} className={viewMode === "calendar" ? "active" : ""} onClick={() => setViewMode("calendar")}>
+            <CalendarDays size={17} /> Calendario
+          </button>
+          <button type="button" role="tab" aria-selected={viewMode === "list"} className={viewMode === "list" ? "active" : ""} onClick={() => setViewMode("list")}>
+            <List size={17} /> Registros <span>{entries.length}</span>
+          </button>
         </div>
-        
-        <div style={{ width: "1px", height: "24px", backgroundColor: "var(--color-border)" }}></div>
-
-        <div style={{ textAlign: "center", flex: 1 }}>
-          <span style={{ fontSize: "0.7rem", color: "var(--color-text-secondary)", display: "block", textTransform: "uppercase" }}>Horas</span>
-          <span style={{ fontSize: "1rem", fontWeight: "bold", color: "var(--color-info)" }}>
-            {stats?.totalHours || 0}h
-          </span>
-        </div>
-
-        <div style={{ width: "1px", height: "24px", backgroundColor: "var(--color-border)" }}></div>
-
-        <div style={{ textAlign: "center", flex: 1 }}>
-          <span style={{ fontSize: "0.7rem", color: "var(--color-text-secondary)", display: "block", textTransform: "uppercase" }}>Promedio</span>
-          <span style={{ fontSize: "1rem", fontWeight: "bold", color: "var(--color-warning)" }}>{avgHoursPerWorkedDay.toFixed(1)}h</span>
-        </div>
-
-        {/* Neto/nomina no aplica en modo horas + cobros */}
-      </div>
-
-      {/* 3. Main Content Grid: Calendar Only */}
-      <div style={{ 
-        paddingBottom: "2rem"
-      }}>
-        
-        {/* Interactive Calendar (Full Width) */}
-        <div style={{ 
-          backgroundColor: "var(--color-surface)", 
-          padding: "0.75rem", 
-          borderRadius: "var(--radius-lg)", 
-          border: "1px solid var(--color-border)", 
-          boxShadow: "var(--shadow-sm)"
-        }}>
-          <h3 style={{ fontSize: "0.9rem", fontWeight: 600, marginBottom: "0.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <CalendarIcon size={16} /> Calendario
-          </h3>
-          
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "2px", textAlign: "center", marginBottom: "0.25rem" }}>
-            {["L", "M", "M", "J", "V", "S", "D"].map((d, i) => (
-              <div key={i} style={{ fontSize: "0.65rem", fontWeight: 600, color: "var(--color-text-secondary)" }}>{d}</div>
-            ))}
-          </div>
-          
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "2px" }}>
-            {calendarDays.map((day, idx) => {
-              if (!day) return <div key={idx} />;
-              
-              const isSelected = ymdUTC(day) === ymdUTC(selectedDate);
-              const now = new Date();
-              const isToday = ymdUTC(day) === ymdUTC(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
-              const hasData = hasEntryOnDate(day);
-              const dayTotal = getDayTotal(day);
-
-              return (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    setSelectedDate(day);
-                    setIsDetailsModalOpen(true);
-                  }}
-                  style={{
-                    aspectRatio: "1",
-                    borderRadius: "var(--radius-sm)",
-                    border: isSelected ? "1.5px solid var(--color-primary)" : "1px solid transparent",
-                    backgroundColor: isSelected ? "var(--color-primary-light)" : "var(--color-background)",
-                    color: isSelected ? "var(--color-primary)" : "var(--color-text)",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    position: "relative",
-                    transition: "all 0.1s",
-                    padding: "0.1rem"
-                  }}
-                >
-                  <span style={{ fontSize: "0.75rem", fontWeight: isToday ? "bold" : "normal" }}>
-                    {day.getUTCDate()}
-                  </span>
-                  {hasData && (
-                    <div style={{ marginTop: "0px", fontSize: "0.5rem", fontWeight: 600, color: "var(--color-success)", lineHeight: 1 }}>
-                    {Number(dayTotal || 0).toFixed(1)}h
-                  </div>
-                  )}
-                  {isToday && !isSelected && (
-                    <div style={{ position: "absolute", bottom: "2px", width: "3px", height: "3px", borderRadius: "50%", backgroundColor: "var(--color-primary)" }} />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        <div className="hours-company-legend">
+          {companies.map((company) => (
+            <span key={company._id}><i style={{ backgroundColor: colorForCompany(company._id) }} />{company.name}</span>
+          ))}
         </div>
       </div>
+
+      {loading ? (
+        <div className="hours-loading">Cargando tus jornadas…</div>
+      ) : viewMode === "calendar" ? (
+        <>
+          <section className="hours-calendar-panel">
+            <div className="hours-panel-heading">
+              <div><CalendarIcon size={18} /><h2>Calendario mensual</h2></div>
+              <span>{entries.length} {entries.length === 1 ? "registro" : "registros"}</span>
+            </div>
+            <div className="hours-weekdays">
+              {["L", "M", "X", "J", "V", "S", "D"].map((day, index) => <span key={`${day}-${index}`}>{day}</span>)}
+            </div>
+            <div className="hours-calendar-grid">
+              {calendarDays.map((day, index) => {
+                if (!day) return <div key={`empty-${index}`} className="hours-calendar-empty" />;
+                const dayKey = ymdUTC(day);
+                const isSelected = dayKey === ymdUTC(selectedDate);
+                const now = new Date();
+                const isToday = dayKey === ymdUTC(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+                const dayEntries = entries.filter((entry) => ymdUTC(new Date(entry.date)) === dayKey);
+                const dayHours = dayEntries.reduce((sum, entry) => sum + Number(entry.hours || 0), 0);
+                const dayColors = [...new Set(dayEntries.map((entry) => colorForCompany(entry.company?._id || entry.company)))].slice(0, 3);
+                return (
+                  <button
+                    type="button"
+                    key={dayKey}
+                    aria-label={`${day.getUTCDate()} ${currentDate.toLocaleDateString("es-ES", { month: "long" })}${dayEntries.length ? `, ${dayHours.toFixed(1)} horas` : ""}`}
+                    aria-pressed={isSelected}
+                    className={`hours-calendar-day${isSelected ? " selected" : ""}${isToday ? " today" : ""}${dayEntries.length ? " has-entries" : ""}`}
+                    onClick={() => setSelectedDate(day)}
+                  >
+                    <span className="hours-day-number">{day.getUTCDate()}</span>
+                    {dayEntries.length > 0 && <span className="hours-day-total">{dayHours.toFixed(1)} h</span>}
+                    <span className="hours-day-dots">{dayColors.map((color) => <i key={color} style={{ backgroundColor: color }} />)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="hours-selected-day">
+            <div className="hours-selected-heading">
+              <div>
+                <p className="hours-eyebrow">DÍA SELECCIONADO</p>
+                <h2>{selectedDate.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" })}</h2>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => startNewEntry(selectedDate)} disabled={isMonthClosed || companies.length === 0}>
+                <Plus size={16} /> Añadir jornada
+              </Button>
+            </div>
+            {selectedDateEntries.length ? (
+              <div className="hours-entry-list">
+                {selectedDateEntries.map((entry) => {
+                  const companyId = entry.company?._id || entry.company;
+                  const color = colorForCompany(companyId);
+                  return (
+                    <article className="hours-entry-row" key={entry._id} style={{ "--company-color": color }}>
+                      <span className="hours-entry-color" />
+                      <div className="hours-entry-company"><strong>{entry.company?.name || "Empresa"}</strong>{entry.notes && <span>{entry.notes}</span>}</div>
+                      <div className="hours-entry-breakdown"><span>{Number(entry.normalHours ?? entry.hours ?? 0).toFixed(1)} h normales</span><span>{Number(entry.nightHours || 0).toFixed(1)} h nocturnas</span></div>
+                      <div className="hours-entry-total"><strong>{Number(entry.hours || 0).toFixed(1)} h</strong><span>estimado {formatCurrency(Number(entry.total || 0))}</span></div>
+                      <div className="hours-entry-actions">
+                        <button type="button" title="Editar jornada" aria-label="Editar jornada" disabled={isMonthClosed} onClick={() => startEditingEntry(entry)}><Edit2 size={16} /></button>
+                        <button type="button" title="Eliminar jornada" aria-label="Eliminar jornada" disabled={isMonthClosed} onClick={() => handleDelete(entry._id)}><Trash2 size={16} /></button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="hours-empty-day"><CalendarDays size={22} /><span>No hay horas registradas este día.</span></div>
+            )}
+          </section>
+        </>
+      ) : (
+        <section className="hours-list-panel">
+          <div className="hours-panel-heading">
+            <div><List size={18} /><h2>Jornadas del mes</h2></div>
+            <span>{entries.length} {entries.length === 1 ? "registro" : "registros"}</span>
+          </div>
+          {entries.length ? (
+            <div className="hours-entry-list">
+              {entries.map((entry) => {
+                const companyId = entry.company?._id || entry.company;
+                const color = colorForCompany(companyId);
+                return (
+                  <article className="hours-entry-row" key={entry._id} style={{ "--company-color": color }}>
+                    <span className="hours-entry-color" />
+                    <div className="hours-entry-company"><strong>{entry.company?.name || "Empresa"}</strong><span>{new Date(entry.date).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" })}{entry.notes ? ` · ${entry.notes}` : ""}</span></div>
+                    <div className="hours-entry-breakdown"><span>{Number(entry.normalHours ?? entry.hours ?? 0).toFixed(1)} h normales</span><span>{Number(entry.nightHours || 0).toFixed(1)} h nocturnas</span></div>
+                    <div className="hours-entry-total"><strong>{Number(entry.hours || 0).toFixed(1)} h</strong><span>estimado {formatCurrency(Number(entry.total || 0))}</span></div>
+                    <div className="hours-entry-actions">
+                      <button type="button" title="Editar jornada" aria-label="Editar jornada" disabled={isMonthClosed} onClick={() => startEditingEntry(entry)}><Edit2 size={16} /></button>
+                      <button type="button" title="Eliminar jornada" aria-label="Eliminar jornada" disabled={isMonthClosed} onClick={() => handleDelete(entry._id)}><Trash2 size={16} /></button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="hours-empty-day"><CalendarDays size={22} /><span>Aún no hay jornadas este mes.</span></div>
+          )}
+        </section>
+      )}
 
       {/* Summary Modal */}
       <Modal
         isOpen={isSummaryModalOpen}
         onClose={() => setIsSummaryModalOpen(false)}
-        title="Resumen Detallado"
+        title="Resumen de jornadas"
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <div style={{ padding: "1rem", backgroundColor: "var(--color-surface)", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}>
-            <h4 style={{ fontSize: "0.875rem", fontWeight: 600, color: "var(--color-text-secondary)", marginBottom: "0.5rem" }}>RESUMEN DEL MES</h4>
-            <div style={{ fontSize: "1.5rem", fontWeight: "bold", color: "var(--color-text)" }}>
-              {Number(stats?.totalHours || 0).toFixed(1)}h
-            </div>
-            <div style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
-              Cobrado: {formatCurrency(totalReceivedThisMonth)}
-            </div>
-          </div>
+        <div className="hours-summary-modal">
+          <div><span>Horas normales</span><strong>{normalHoursThisMonth.toFixed(1)} h</strong></div>
+          <div><span>Horas nocturnas</span><strong>{nightHoursThisMonth.toFixed(1)} h</strong></div>
+          <div><span>Generado estimado</span><strong>{formatCurrency(monthlyEstimate)}</strong></div>
+          <div><span>Cobrado y enviado a Banco</span><strong>{formatCurrency(totalReceivedThisMonth)}</strong></div>
+          {companies.map((company) => {
+            const companyEntries = entries.filter((entry) => String(entry.company?._id || entry.company) === String(company._id));
+            if (!companyEntries.length) return null;
+            const companyHours = companyEntries.reduce((sum, entry) => sum + Number(entry.hours || 0), 0);
+            const companyEstimated = companyEntries.reduce((sum, entry) => sum + Number(entry.total || 0), 0);
+            return <div key={company._id}><span>{company.name} · {companyHours.toFixed(1)} h</span><strong>{formatCurrency(companyEstimated)}</strong></div>;
+          })}
+          <p>El importe generado es una estimación bruta según las tarifas configuradas. El cobro real se registra por separado.</p>
         </div>
       </Modal>
 
@@ -1174,9 +1247,65 @@ export default function DeliveriesDashboard() {
         </div>
       </Modal>
 
-      {/* Details Modal */}
+      <Modal
+        isOpen={isDetailsModalOpen}
+        onClose={() => { setIsDetailsModalOpen(false); setEditingEntryId(null); }}
+        title={editingEntryId ? "Editar jornada" : "Añadir horas"}
+      >
+        <form className="hours-entry-form" onSubmit={handleCreateEntry}>
+          <div className="hours-form-date"><CalendarDays size={17} />{selectedDate.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div>
+          <div>
+            <label className="hours-form-label">Empresa</label>
+            <div className="hours-company-choices">
+              {companies.map((company) => {
+                const color = colorForCompany(company._id);
+                const isSelected = String(entryForm.companyId) === String(company._id);
+                return (
+                  <button
+                    type="button"
+                    key={company._id}
+                    className={`hours-company-choice${isSelected ? " selected" : ""}`}
+                    style={{ "--company-color": color }}
+                    disabled={!!editingEntryId && !isSelected}
+                    onClick={() => setEntryForm((prev) => ({ ...prev, companyId: company._id }))}
+                  >
+                    <i />{company.name}
+                  </button>
+                );
+              })}
+              {!companies.length && <span className="hours-form-hint">Añade una empresa para registrar horas.</span>}
+            </div>
+          </div>
+
+          <div className="hours-form-fields">
+            <Input label="Horas normales" type="number" min="0" max="24" step="0.1" inputMode="decimal" placeholder="0" value={entryForm.normalHours}
+              onChange={(event) => setEntryForm((prev) => ({ ...prev, normalHours: event.target.value }))} />
+            <Input label="Horas nocturnas" type="number" min="0" max="24" step="0.1" inputMode="decimal" placeholder="0" value={entryForm.nightHours}
+              onChange={(event) => setEntryForm((prev) => ({ ...prev, nightHours: event.target.value }))} />
+          </div>
+          <div className="hours-form-total">
+            <span>Total de la jornada</span>
+            <strong>{(Number(entryForm.normalHours || 0) + Number(entryForm.nightHours || 0)).toFixed(2)} h</strong>
+          </div>
+          <Input label="Notas (opcional)" placeholder="Turno, observaciones…" value={entryForm.notes}
+            onChange={(event) => setEntryForm((prev) => ({ ...prev, notes: event.target.value }))} />
+          <div className="hours-form-estimate">
+            <span>Generado bruto estimado</span>
+            <strong>{formatCurrency(formEstimate)}</strong>
+            <small>{formCompany ? `Normal ${formatCurrency(Number(formCompany.hourlyRateDefault || 0))}/h · Nocturna ${formatCurrency(Number(formCompany.nightHourlyRateDefault || 0))}/h` : "Se calcula con las tarifas de la empresa"}</small>
+          </div>
+          <div className="hours-form-actions">
+            <Button type="button" variant="outline" onClick={() => { setIsDetailsModalOpen(false); setEditingEntryId(null); }}>Cancelar</Button>
+            <Button type="submit" disabled={savingEntry || isMonthClosed || !entryForm.companyId || !(Number(entryForm.normalHours || 0) + Number(entryForm.nightHours || 0))}>
+              <Save size={17} />{savingEntry ? "Guardando…" : editingEntryId ? "Guardar cambios" : "Guardar jornada"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Details Modal (legacy implementation disabled) */}
       <Modal 
-        isOpen={isDetailsModalOpen} 
+        isOpen={false}
         onClose={() => setIsDetailsModalOpen(false)} 
         title={selectedDate.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}
       >
