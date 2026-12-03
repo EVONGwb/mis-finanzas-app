@@ -1,26 +1,26 @@
 import { useState, useEffect, useMemo } from "react";
 import { apiFetch } from "../lib/api";
-import { Card, StatsCard } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
 import { Modal } from "../components/ui/Modal";
 import { Input } from "../components/ui/Input";
-import { Badge } from "../components/ui/Badge";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useCurrency } from "../context/CurrencyContext";
-import { 
-  HandCoins, 
-  DollarSign, 
-  PieChart, 
-  CheckCircle, 
-  Plus, 
-  Trash2, 
-  Edit2,
-  Search,
-  Calendar,
-  AlertCircle,
+import {
+  ArrowUpDown,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  CircleAlert,
   Copy,
-  Share2
+  Edit2,
+  HandCoins,
+  Plus,
+  Search,
+  Share2,
+  Trash2,
+  UserRound
 } from "lucide-react";
+import "./credits.css";
 
 export default function Credits() {
   const { formatCurrency } = useCurrency();
@@ -192,8 +192,9 @@ export default function Credits() {
   const filteredCredits = useMemo(() => {
     if (!data?.list) return [];
     return data.list.filter(credit => {
-      const matchesSearch = credit.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                            (credit.debtor && credit.debtor.toLowerCase().includes(searchQuery.toLowerCase()));
+      const query = searchQuery.trim().toLowerCase();
+      const matchesSearch = !query || [credit.name, credit.debtor, credit.trackingCode]
+        .some((value) => value?.toLowerCase().includes(query));
       
       if (!matchesSearch) return false;
 
@@ -207,23 +208,34 @@ export default function Credits() {
       if (activeTab === 'overdue') return isOverdue;
       
       return true;
-    });
+    }).sort((a, b) => Number(b.remaining || 0) - Number(a.remaining || 0));
   }, [data, searchQuery, activeTab]);
-
-  const upcomingCollections = useMemo(() => {
-    if (!data?.list) return [];
-    return data.list
-      .filter(c => c.remaining > 0 && c.dueDate)
-      .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
-      .slice(0, 5);
-  }, [data]);
 
   // UI Helpers
   const getProgressColor = (progress) => {
-    if (progress >= 100) return "var(--color-success)";
-    if (progress > 50) return "var(--color-primary)";
-    return "var(--color-warning)";
+    if (progress >= 100) return "var(--credits-violet)";
+    if (progress > 50) return "var(--credits-cyan)";
+    return "var(--credits-blue)";
   };
+
+  const credits = data?.list || [];
+  const pendingCount = credits.filter((credit) => Number(credit.remaining) > 0).length;
+  const paidCount = credits.length - pendingCount;
+  const overdueCount = credits.filter((credit) => credit.remaining > 0 && credit.dueDate && new Date(credit.dueDate) < new Date()).length;
+  const filterOptions = [
+    { id: "pending", label: "Pendientes", count: pendingCount },
+    { id: "overdue", label: "Vencidos", count: overdueCount },
+    { id: "paid", label: "Cobrados", count: paidCount },
+    { id: "all", label: "Todos", count: credits.length }
+  ];
+
+  const getCreditStatus = (credit) => {
+    if (Number(credit.remaining) <= 0) return { label: "Cobrado", className: "paid" };
+    if (credit.dueDate && new Date(credit.dueDate) < new Date()) return { label: "Vencido", className: "overdue" };
+    return { label: "Pendiente", className: "pending" };
+  };
+
+  const getInitials = (name = "") => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
 
   const showToast = (message, variant = "success") => {
     setToast({ message, variant, key: Date.now() });
@@ -253,321 +265,146 @@ export default function Credits() {
   };
 
   return (
-    <div className="animate-fade-in" style={{ paddingBottom: "6rem" }}>
-      {toast && (
-        <div
-          key={toast.key}
-          style={{
-            position: "fixed",
-            left: "50%",
-            top: "1rem",
-            transform: "translateX(-50%)",
-            zIndex: 1000,
-            padding: "0.75rem 1rem",
-            borderRadius: "999px",
-            border: "1px solid var(--color-border)",
-            backgroundColor: "var(--color-surface)",
-            boxShadow: "var(--shadow-sm)",
-            color: toast.variant === "error" ? "var(--color-danger)" : "var(--color-success)",
-            fontWeight: 700,
-            fontSize: "0.9rem"
-          }}
-        >
-          {toast.message}
-        </div>
-      )}
-      {/* 1) Header Superior */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-        <div>
-          <h1 style={{ fontSize: "1.75rem", fontWeight: "bold", color: "var(--color-text)" }}>Me Deben</h1>
-          <p style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>Cuentas por cobrar</p>
-        </div>
-        <Button onClick={() => { resetCreditForm(); setIsCreditModalOpen(true); }} size="sm">
-          <Plus size={18} style={{ marginRight: "0.25rem" }} /> Nuevo
-        </Button>
-      </div>
+    <div className="animate-fade-in credits-page">
+      {toast && <div key={toast.key} className={`credits-toast ${toast.variant === "error" ? "is-error" : ""}`} role="status">{toast.message}</div>}
 
-      {/* 2) Buscador + Filtros */}
-      <div style={{ marginBottom: "1.5rem" }}>
-        <div style={{ position: "relative", marginBottom: "1rem" }}>
-          <Search size={18} style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", color: "var(--color-text-secondary)" }} />
-          <input 
-            type="text" 
-            placeholder="Buscar por nombre..." 
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ 
-              width: "100%", 
-              padding: "0.75rem 0.75rem 0.75rem 2.5rem", 
-              borderRadius: "var(--radius-md)", 
-              border: "1px solid var(--color-border)",
-              backgroundColor: "var(--color-surface)",
-              color: "var(--color-text)",
-              fontSize: "0.9rem"
-            }} 
-          />
+      <header className="credits-header">
+        <div className="credits-header-copy">
+          <div className="credits-eyebrow"><HandCoins size={16} /> Préstamos personales</div>
+          <h1>Me deben</h1>
+          <p>Controla lo que has prestado y registra cada devolución.</p>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.5rem", scrollbarWidth: "none" }}>
-          {[
-            { id: 'pending', label: 'Pendientes' },
-            { id: 'all', label: 'Todos' },
-            { id: 'overdue', label: 'Vencidos' },
-            { id: 'paid', label: 'Cobrados' }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                padding: "0.5rem 1rem",
-                borderRadius: "99px",
-                fontSize: "0.85rem",
-                fontWeight: 500,
-                whiteSpace: "nowrap",
-                border: activeTab === tab.id ? "1px solid var(--color-primary)" : "1px solid var(--color-border)",
-                backgroundColor: activeTab === tab.id ? "var(--color-primary-light)" : "var(--color-surface)",
-                color: activeTab === tab.id ? "var(--color-primary)" : "var(--color-text-secondary)",
-                cursor: "pointer",
-                transition: "all 0.2s"
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
+        <button type="button" className="credits-add-button" onClick={() => { resetCreditForm(); setIsCreditModalOpen(true); }}>
+          <Plus size={18} /> <span>Nuevo préstamo</span>
+        </button>
+      </header>
 
-      {/* 3) Resumen Compacto */}
-      {loading ? (
-        <Skeleton height="150px" style={{ marginBottom: "2rem" }} />
-      ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "2rem" }}>
-          <div style={{ backgroundColor: "var(--color-surface)", padding: "1rem", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem", color: "var(--color-text-secondary)", fontSize: "0.8rem" }}>
-              <AlertCircle size={14} /> Por Cobrar
-            </div>
-            <div style={{ fontSize: "1.25rem", fontWeight: "bold", color: "var(--color-warning)" }}>
-              {formatCurrency(data?.summary?.totalPending || 0)}
-            </div>
-          </div>
-          <div style={{ backgroundColor: "var(--color-surface)", padding: "1rem", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem", color: "var(--color-text-secondary)", fontSize: "0.8rem" }}>
-              <CheckCircle size={14} /> Cobrado
-            </div>
-            <div style={{ fontSize: "1.25rem", fontWeight: "bold", color: "var(--color-success)" }}>
-              {formatCurrency(data?.summary?.totalCollectedGlobal || 0)}
-            </div>
-          </div>
-          <div style={{ gridColumn: "1 / -1", backgroundColor: "var(--color-surface)", padding: "1.25rem", borderRadius: "var(--radius-md)", border: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div>
-              <span style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)", display: "block", marginBottom: "0.25rem" }}>Progreso Global</span>
-              <div style={{ fontSize: "1.5rem", fontWeight: "bold", color: "var(--color-primary)" }}>
-                {(data?.summary?.globalProgress || 0).toFixed(1)}%
+      <section className="credits-summary" aria-label="Resumen de cuentas por cobrar">
+        {loading ? (
+          <Skeleton height="148px" borderRadius="16px" />
+        ) : (
+          <>
+            <div className="credits-summary-top">
+              <div>
+                <span className="credits-summary-label">Pendiente total</span>
+                <strong className="credits-total-value">{formatCurrency(data?.summary?.totalPending || 0)}</strong>
               </div>
-              <span style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>
-                {data?.list?.filter(d => d.remaining <= 0).length} de {data?.list?.length} cobrados
-              </span>
+              <span className="credits-record-count">{credits.length} {credits.length === 1 ? "registro" : "registros"}</span>
             </div>
-            <div style={{ width: "60px", height: "60px", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              <PieChart size={40} className="text-primary" />
+            <div className="credits-summary-stats">
+              <div><span>En curso</span><strong>{pendingCount} {pendingCount === 1 ? "cuenta" : "cuentas"}</strong></div>
+              <div><span>Cobrado total</span><strong>{formatCurrency(data?.summary?.totalCollectedGlobal || 0)}</strong></div>
             </div>
+            <div className="credits-summary-progress">
+              <div><span>Progreso global</span><strong>{Number(data?.summary?.globalProgress || 0).toFixed(0)}%</strong></div>
+              <div className="credits-progress-track"><span style={{ width: `${Math.min(100, Math.max(0, Number(data?.summary?.globalProgress || 0)))}%` }} /></div>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="credits-list-panel" aria-labelledby="credits-list-title">
+        <div className="credits-toolbar">
+          <label className="credits-search">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Buscar persona, concepto o código"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Buscar por persona, concepto o código"
+            />
+          </label>
+          <div className="credits-filters" role="tablist" aria-label="Filtrar cuentas">
+            {filterOptions.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === option.id}
+                className={activeTab === option.id ? "is-active" : ""}
+                onClick={() => setActiveTab(option.id)}
+              >
+                {option.label}<span>{option.count}</span>
+              </button>
+            ))}
           </div>
         </div>
-      )}
 
-      {/* 4) Próximos Cobros */}
-      {upcomingCollections.length > 0 && (
-        <div style={{ marginBottom: "2rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-            <h3 style={{ fontSize: "1rem", fontWeight: 600 }}>Próximos Cobros</h3>
-          </div>
-          <div style={{ display: "flex", gap: "1rem", overflowX: "auto", paddingBottom: "1rem", scrollbarWidth: "none" }}>
-            {upcomingCollections.map(credit => {
-               const isOverdue = new Date(credit.dueDate) < new Date();
-               return (
-                <div key={credit._id} onClick={() => openDetailModal(credit)} style={{ 
-                  minWidth: "200px", 
-                  backgroundColor: "var(--color-surface)", 
-                  padding: "1rem", 
-                  borderRadius: "var(--radius-md)", 
-                  border: isOverdue ? "1px solid var(--color-danger)" : "1px solid var(--color-border)",
-                  cursor: "pointer",
-                  position: "relative"
-                }}>
-                  {isOverdue && <div style={{ position: "absolute", top: "0.5rem", right: "0.5rem", width: "8px", height: "8px", borderRadius: "50%", backgroundColor: "var(--color-danger)" }}></div>}
-                  <div style={{ fontWeight: 600, marginBottom: "0.25rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{credit.name}</div>
-                  <div style={{ fontSize: "1.1rem", fontWeight: "bold", color: "var(--color-text)", marginBottom: "0.5rem" }}>{formatCurrency(credit.remaining)}</div>
-                  <div style={{ fontSize: "0.75rem", color: isOverdue ? "var(--color-danger)" : "var(--color-text-secondary)", display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                    <Calendar size={12} /> {new Date(credit.dueDate).toLocaleDateString()}
-                  </div>
-                </div>
-               );
-            })}
-          </div>
+        <div className="credits-list-heading">
+          <h2 id="credits-list-title">Personas</h2>
+          <span><ArrowUpDown size={14} /> Saldo pendiente</span>
         </div>
-      )}
 
-      {/* 5) Lista de Créditos */}
-      <div>
-        <h3 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: "1rem" }}>Listado de Cobros</h3>
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <div className="credits-table-head" aria-hidden="true">
+          <span>Persona / concepto</span><span>Pendiente</span><span>Progreso</span><span>Acciones</span>
+        </div>
+
+        <div className="credits-list">
           {loading ? (
-             <>
-              <Skeleton height="100px" />
-              <Skeleton height="100px" />
-             </>
+            <><Skeleton height="84px" /><Skeleton height="84px" /><Skeleton height="84px" /></>
           ) : filteredCredits.length === 0 ? (
-            <div style={{ textAlign: "center", padding: "3rem 1rem", color: "var(--color-text-secondary)" }}>
-              <p>No se encontraron registros.</p>
+            <div className="credits-empty">
+              <span className="credits-empty-icon"><UserRound size={22} /></span>
+              <strong>{credits.length === 0 ? "Aún no tienes préstamos registrados" : "No hay cuentas con este filtro"}</strong>
+              <p>{credits.length === 0 ? "Añade a una persona para empezar a llevar el control de sus devoluciones." : "Prueba otro filtro o cambia la búsqueda."}</p>
+              {credits.length === 0 && <button type="button" className="credits-empty-action" onClick={() => { resetCreditForm(); setIsCreditModalOpen(true); }}><Plus size={16} /> Añadir préstamo</button>}
             </div>
           ) : (
-            filteredCredits.map(credit => (
-              <div 
-                key={credit._id} 
-                onClick={() => openDetailModal(credit)}
-                style={{ 
-                  backgroundColor: "var(--color-surface)", 
-                  borderRadius: "var(--radius-lg)", 
-                  padding: "1rem",
-                  border: "1px solid var(--color-border)",
-                  boxShadow: "var(--shadow-sm)",
-                  cursor: "pointer",
-                  transition: "transform 0.1s"
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.75rem" }}>
-                  <div>
-                    <h4 style={{ fontWeight: "bold", fontSize: "1rem", marginBottom: "0.25rem" }}>{credit.name}</h4>
-                    <span style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)", display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                       {credit.debtor || "Sin deudor"}
-                    </span>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <span style={{ display: "block", fontSize: "1.1rem", fontWeight: "bold", color: credit.remaining > 0 ? "var(--color-text)" : "var(--color-success)" }}>
-                      {formatCurrency(credit.remaining > 0 ? credit.remaining : credit.totalAmount)}
-                    </span>
-                    <span style={{ fontSize: "0.7rem", color: "var(--color-text-secondary)" }}>
-                      {credit.remaining > 0 ? "Falta cobrar" : "Completado"}
-                    </span>
-                  </div>
-                </div>
+            filteredCredits.map((credit, index) => {
+              const status = getCreditStatus(credit);
+              const progress = Math.min(100, Math.max(0, Number(credit.progress || 0)));
+              const remaining = Math.max(0, Number(credit.remaining || 0));
+              const paid = Math.max(0, Number(credit.totalPaid ?? (Number(credit.totalAmount || 0) - remaining)));
+              const personName = credit.debtor || "Sin deudor";
+              const dueLabel = credit.dueDate
+                ? `Vence ${new Date(credit.dueDate).toLocaleDateString("es-ES", { day: "2-digit", month: "short" })}`
+                : "Sin fecha";
 
-                {credit.trackingCode && (
-                  <div
-                    style={{
-                      marginBottom: "1rem",
-                      padding: "0.85rem",
-                      borderRadius: "var(--radius-md)",
-                      border: "1px solid rgba(34, 197, 94, 0.35)",
-                      backgroundColor: "rgba(34, 197, 94, 0.08)",
-                      display: "grid",
-                      gridTemplateColumns: "1fr auto",
-                      gap: "0.75rem",
-                      alignItems: "center"
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)", marginBottom: "0.25rem", fontWeight: 600 }}>
-                        Código de seguimiento
-                      </div>
-                      <div style={{ fontWeight: 900, letterSpacing: "0.08em", color: "var(--color-success)", fontSize: "1.25rem", lineHeight: 1.1 }}>
-                        {credit.trackingCode}
-                      </div>
-                      <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)", marginTop: "0.35rem" }}>
-                        Comparte este código con la persona que debe para que pueda ver su progreso.
-                      </div>
-                    </div>
-                    <div style={{ display: "grid", gap: "0.5rem", justifyItems: "end" }}>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); handleCopyTrackingCode(credit.trackingCode); }}
-                        style={{
-                          borderRadius: "0.9rem",
-                          padding: "0.6rem 0.9rem",
-                          border: "1px solid rgba(34, 197, 94, 0.35)",
-                          backgroundColor: "rgba(34, 197, 94, 0.10)",
-                          color: "var(--color-success)",
-                          fontWeight: 800,
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.5rem",
-                          cursor: "pointer",
-                          whiteSpace: "nowrap"
-                        }}
-                      >
-                        <Copy size={16} /> Copiar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); handleShareTrackingCode(credit.trackingCode); }}
-                        style={{
-                          borderRadius: "0.9rem",
-                          padding: "0.6rem 0.9rem",
-                          border: "1px solid var(--color-border)",
-                          backgroundColor: "var(--color-surface)",
-                          color: "var(--color-text)",
-                          fontWeight: 800,
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.5rem",
-                          cursor: "pointer",
-                          whiteSpace: "nowrap"
-                        }}
-                      >
-                        <Share2 size={16} /> Compartir
-                      </button>
-                    </div>
-                  </div>
-                )}
-                
-                {/* Progress Bar */}
-                <div style={{ marginBottom: "1rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", marginBottom: "0.25rem" }}>
-                    <span>Progreso</span>
-                    <span>{(credit.progress || 0).toFixed(0)}%</span>
-                  </div>
-                  <div style={{ width: "100%", height: "6px", backgroundColor: "var(--color-surface-hover)", borderRadius: "99px", overflow: "hidden" }}>
-                    <div style={{ width: `${credit.progress}%`, height: "100%", backgroundColor: getProgressColor(credit.progress), borderRadius: "99px" }}></div>
-                  </div>
-                </div>
+              return (
+                <article className="credits-item" key={credit._id}>
+                  <button type="button" className="credits-person-button" onClick={() => openDetailModal(credit)}>
+                    <span className={`credits-avatar tone-${index % 4}`}>{getInitials(personName)}</span>
+                    <span className="credits-person-copy">
+                      <strong>{personName}</strong>
+                      <small>{credit.name}</small>
+                      {credit.trackingCode && <span className="credits-tracking-code">Código · {credit.trackingCode}</span>}
+                    </span>
+                  </button>
 
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                   <div style={{ display: "flex", gap: "0.5rem" }}>
-                     {credit.status === 'paid' ? (
-                       <Badge variant="success" style={{ fontSize: "0.7rem" }}>COBRADO</Badge>
-                     ) : (
-                        credit.dueDate && new Date(credit.dueDate) < new Date() ? 
-                        <Badge variant="danger" style={{ fontSize: "0.7rem" }}>VENCIDO</Badge> :
-                        <Badge variant="warning" style={{ fontSize: "0.7rem" }}>PENDIENTE</Badge>
-                     )}
-                   </div>
-                   
-                   {credit.remaining > 0 && (
-                     <button 
-                       onClick={(e) => openPaymentModal(credit, e)}
-                       style={{ 
-                         backgroundColor: "var(--color-primary-light)", 
-                         color: "var(--color-primary)", 
-                         border: "none", 
-                         padding: "0.5rem 1rem", 
-                         borderRadius: "99px", 
-                         fontSize: "0.8rem", 
-                         fontWeight: 600,
-                         display: "flex",
-                         alignItems: "center",
-                         gap: "0.25rem",
-                         cursor: "pointer"
-                       }}
-                     >
-                       <Plus size={14} /> Cobrar
-                     </button>
-                   )}
-                </div>
-              </div>
-            ))
+                  <div className="credits-balance">
+                    <strong>{formatCurrency(remaining)}</strong>
+                    <span>{remaining > 0 ? "pendiente" : "completado"}</span>
+                  </div>
+
+                  <div className="credits-progress-cell">
+                    <div className="credits-progress-head">
+                      <span>{progress.toFixed(0)}%</span>
+                      <span className={`credits-status ${status.className}`}>
+                        {status.className === "overdue" ? <CircleAlert size={12} /> : status.className === "paid" ? <CheckCircle2 size={12} /> : <i />}
+                        {status.label}
+                      </span>
+                    </div>
+                    <div className="credits-row-progress"><span className={`tone-${index % 4}`} style={{ width: `${progress}%` }} /></div>
+                    <div className="credits-progress-meta"><span>{formatCurrency(paid)} cobrado</span><span><CalendarDays size={12} />{dueLabel}</span></div>
+                  </div>
+
+                  <div className="credits-item-actions">
+                    {credit.trackingCode && (
+                      <>
+                        <button type="button" className="credits-icon-button" aria-label={`Copiar código ${credit.trackingCode}`} title="Copiar código" onClick={() => handleCopyTrackingCode(credit.trackingCode)}><Copy size={16} /></button>
+                        <button type="button" className="credits-icon-button" aria-label={`Compartir código ${credit.trackingCode}`} title="Compartir código" onClick={() => handleShareTrackingCode(credit.trackingCode)}><Share2 size={16} /></button>
+                      </>
+                    )}
+                    {remaining > 0 && <button type="button" className="credits-pay-button" onClick={() => openPaymentModal(credit)}><Plus size={15} /><span>Cobrar</span></button>}
+                    <button type="button" className="credits-icon-button details" aria-label={`Ver detalle de ${personName}`} title="Ver detalle" onClick={() => openDetailModal(credit)}><ChevronRight size={18} /></button>
+                  </div>
+                </article>
+              );
+            })
           )}
         </div>
-      </div>
+      </section>
 
       {/* DETALLE MODAL (Full Screen-ish) */}
       {isDetailModalOpen && selectedCredit && (
@@ -576,6 +413,7 @@ export default function Credits() {
            onClose={() => setIsDetailModalOpen(false)} 
            title="Detalle del Cobro"
         >
+            <div className="credits-dialog-content">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", marginBottom: "1.5rem" }}>
               <div>
                 <h2 style={{ fontSize: "1.5rem", fontWeight: "bold", marginBottom: "0.25rem" }}>{selectedCredit.name}</h2>
@@ -605,7 +443,7 @@ export default function Credits() {
               </div>
               <div style={{ padding: "1rem 0.5rem", backgroundColor: "var(--color-surface-hover)", borderRadius: "var(--radius-md)" }}>
                 <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>Cobrado</div>
-                <div style={{ fontWeight: "bold", color: "var(--color-success)" }}>{formatCurrency(selectedCredit.totalPaid)}</div>
+                <div style={{ fontWeight: "bold", color: "var(--credits-cyan)" }}>{formatCurrency(selectedCredit.totalPaid)}</div>
               </div>
               <div style={{ padding: "1rem 0.5rem", backgroundColor: "var(--color-surface-hover)", borderRadius: "var(--radius-md)" }}>
                 <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>Falta</div>
@@ -623,8 +461,8 @@ export default function Credits() {
                 <div style={{ width: `${selectedCredit.progress}%`, height: "100%", backgroundColor: getProgressColor(selectedCredit.progress) }}></div>
               </div>
               {selectedCredit.remaining <= 0 && (
-                <div style={{ marginTop: "1rem", padding: "0.75rem", backgroundColor: "var(--color-success-bg)", color: "var(--color-success)", borderRadius: "var(--radius-md)", textAlign: "center", fontWeight: "bold" }}>
-                   ¡TOTALMENTE COBRADO! 🎉
+                <div className="credits-dialog-complete">
+                  <CheckCircle2 size={18} /> ¡TOTALMENTE COBRADO!
                 </div>
               )}
             </div>
@@ -632,7 +470,7 @@ export default function Credits() {
             {/* Actions */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1rem", marginBottom: "2rem" }}>
                {selectedCredit.remaining > 0 && (
-                 <Button onClick={() => openPaymentModal(selectedCredit)} style={{ display: "flex", justifyContent: "center", gap: "0.5rem" }}>
+                 <Button className="credits-dialog-primary" onClick={() => openPaymentModal(selectedCredit)} style={{ display: "flex", justifyContent: "center", gap: "0.5rem" }}>
                    <Plus size={18} /> Añadir Cobro
                  </Button>
                )}
@@ -673,7 +511,7 @@ export default function Credits() {
                         }}
                       >
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 800, color: "var(--color-success)" }}>
+                <div style={{ fontWeight: 800, color: "var(--credits-cyan)" }}>
                             +{formatCurrency(payment.amount || 0)}
                           </div>
                           <div style={{ marginTop: "0.25rem", color: "var(--color-text-secondary)", fontSize: "0.85rem", fontWeight: 600 }}>
@@ -707,6 +545,7 @@ export default function Credits() {
                 </div>
               )}
             </div>
+            </div>
         </Modal>
       )}
 
@@ -716,7 +555,7 @@ export default function Credits() {
         onClose={() => setIsCreditModalOpen(false)} 
         title={creditForm.id ? "Editar Préstamo" : "Nuevo Préstamo"}
       >
-        <form onSubmit={handleSaveCredit} style={{ display: "grid", gap: "1rem" }}>
+        <form className="credits-dialog-content" onSubmit={handleSaveCredit} style={{ display: "grid", gap: "1rem" }}>
           <Input 
             label="Concepto" required placeholder="Ej: Préstamo a Juan"
             value={creditForm.name} onChange={(e) => setCreditForm({...creditForm, name: e.target.value})}
@@ -737,7 +576,7 @@ export default function Credits() {
           <Input label="Notas" value={creditForm.description} onChange={(e) => setCreditForm({...creditForm, description: e.target.value})} />
           <div style={{ display: "flex", gap: "1rem", marginTop: "1rem" }}>
             <Button type="button" variant="ghost" onClick={() => setIsCreditModalOpen(false)} style={{ flex: 1 }}>Cancelar</Button>
-            <Button type="submit" style={{ flex: 1 }}>Guardar</Button>
+            <Button className="credits-dialog-primary" type="submit" style={{ flex: 1 }}>Guardar</Button>
           </div>
         </form>
       </Modal>
@@ -748,7 +587,8 @@ export default function Credits() {
         onClose={() => setIsPaymentModalOpen(false)} 
         title="Registrar Cobro"
       >
-        <div style={{ marginBottom: "1.5rem", padding: "1rem", backgroundColor: "var(--color-surface-hover)", borderRadius: "var(--radius-sm)" }}>
+        <div className="credits-dialog-content">
+        <div className="credits-payment-summary">
           <p style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>{selectedCredit?.name}</p>
           <div style={{ fontSize: "1.5rem", fontWeight: "bold", color: "var(--color-text)" }}>
              {selectedCredit && formatCurrency(selectedCredit.remaining)} <span style={{ fontSize: "0.8rem", fontWeight: "normal" }}>pendientes</span>
@@ -766,9 +606,10 @@ export default function Credits() {
           
           <div style={{ display: "flex", gap: "1rem", marginTop: "1rem" }}>
             <Button type="button" variant="ghost" onClick={() => setIsPaymentModalOpen(false)} style={{ flex: 1 }}>Cancelar</Button>
-            <Button type="submit" style={{ flex: 1 }}>Confirmar</Button>
+            <Button className="credits-dialog-primary" type="submit" style={{ flex: 1 }}>Confirmar</Button>
           </div>
         </form>
+        </div>
       </Modal>
     </div>
   );
