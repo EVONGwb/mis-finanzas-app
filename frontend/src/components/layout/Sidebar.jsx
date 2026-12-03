@@ -1,14 +1,21 @@
 import { NavLink } from "react-router-dom";
 import { useState } from "react";
-import { LayoutDashboard, TrendingUp, TrendingDown, FileText, LogOut, X, Shield, Briefcase, CreditCard, Home, HandCoins, Target, PieChart, BadgeDollarSign } from "lucide-react";
+import { LayoutDashboard, TrendingDown, LogOut, X, Shield, Briefcase, CreditCard, Home, HandCoins, Target, PieChart, BadgeDollarSign, Settings } from "lucide-react";
 
 export function Sidebar({ isOpen, onClose, onLogout, user }) {
   const [logoError, setLogoError] = useState(false);
 
   const links = [
     { to: "/dashboard", label: "Inicio", icon: LayoutDashboard },
-    { to: "/deliveries", label: "Horas", icon: Briefcase },
+    { to: "/credits", label: "Me deben", icon: HandCoins },
+    { to: "/debts", label: "Debo", icon: CreditCard },
+    { to: "/deliveries", label: "Horas y cobros", icon: Briefcase },
     { to: "/expenses", label: "Gastos", icon: TrendingDown },
+    { to: "/home", label: "Hogar", icon: Home },
+    { to: "/bank", label: "Banco manual", icon: BadgeDollarSign },
+    { to: "/goals", label: "Objetivos", icon: Target },
+    { to: "/reports", label: "Reportes", icon: PieChart },
+    { to: "/profile", label: "Ajustes", icon: Settings },
   ];
 
   if (user?.role === "admin") {
@@ -27,10 +34,11 @@ export function Sidebar({ isOpen, onClose, onLogout, user }) {
           display: isOpen ? "block" : "none",
         }}
         onClick={onClose}
-        className="md-hidden"
+        className="md-hidden app-sidebar-overlay"
       />
 
-      <aside 
+      <aside
+        className="app-sidebar"
         style={{
           position: "fixed",
           top: 0,
@@ -78,7 +86,7 @@ export function Sidebar({ isOpen, onClose, onLogout, user }) {
               Mis Finanzas
             </span>
           </div>
-          <button onClick={onClose} className="md-hidden" style={{ background: "none", border: "none", cursor: "pointer" }}>
+          <button onClick={onClose} className="md-hidden" aria-label="Cerrar menú" style={{ background: "none", border: "none", cursor: "pointer" }}>
             <X size={20} />
           </button>
         </div>

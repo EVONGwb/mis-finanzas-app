@@ -20,10 +20,10 @@ export function Input({ label, error, icon: Icon, iconColor, rightElement, ...pr
         )}
         <input
           style={{
-            padding: "0.75rem",
-            paddingLeft: Icon ? "3rem" : "1rem",
-            paddingRight: rightElement ? "3rem" : "1rem",
-            borderRadius: "var(--radius-md)",
+            padding: "0.65rem 0.8rem",
+            paddingLeft: Icon ? "2.8rem" : "0.8rem",
+            paddingRight: rightElement ? "2.8rem" : "0.8rem",
+            borderRadius: "11px",
             border: `1px solid ${error ? "var(--color-danger)" : "var(--color-border)"}`,
             fontSize: "1rem",
             outline: "none",
@@ -33,7 +33,7 @@ export function Input({ label, error, icon: Icon, iconColor, rightElement, ...pr
             color: "var(--color-text)",
             caretColor: "var(--color-text)",
             WebkitTextFillColor: "var(--color-text)",
-            height: "50px" // Taller inputs for mobile
+            height: "46px"
           }}
           onFocus={(e) => {
             e.target.style.borderColor = "var(--color-primary)";

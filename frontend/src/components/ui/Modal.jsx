@@ -32,7 +32,7 @@ export function Modal({ isOpen, onClose, title, children }) {
   if (!isOpen) return null;
 
   return createPortal(
-    <div style={{
+    <div className="app-modal-backdrop" style={{
       position: "fixed",
       inset: 0,
       backgroundColor: "rgba(0,0,0,0.5)",
@@ -44,11 +44,11 @@ export function Modal({ isOpen, onClose, title, children }) {
     }}>
       <div 
         ref={contentRef}
-        className="modal-content"
+        className="modal-content app-modal"
         style={{
           backgroundColor: "var(--color-background-2)",
           border: "1px solid var(--color-border)",
-          borderRadius: "1.5rem", // Fully rounded
+          borderRadius: "18px",
           width: "100%",
           maxWidth: "500px",
           maxHeight: "90dvh", // Slightly less than 100 to allow margins

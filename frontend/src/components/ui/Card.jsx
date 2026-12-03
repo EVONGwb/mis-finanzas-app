@@ -1,23 +1,26 @@
 import { Area, AreaChart, ResponsiveContainer } from "recharts";
 
-export function Card({ children, className = "", padding = "1.5rem", title, action }) {
+export function Card({ children, className = "", padding = "1.25rem", title, action, style = {} }) {
+  const { padding: stylePadding, ...outerStyle } = style;
+
   return (
     <div 
-      className={className}
+      className={`app-card ${className}`.trim()}
       style={{
         backgroundColor: "var(--color-surface)",
-        borderRadius: "var(--radius-md)",
-        boxShadow: "var(--shadow-md)", 
+        borderRadius: "16px",
+        boxShadow: "0 8px 22px rgba(0, 0, 0, 0.18)",
         border: "1px solid var(--color-border)",
         height: "100%",
         display: "flex",
         flexDirection: "column",
-        transition: "transform 0.2s, box-shadow 0.2s"
+        transition: "border-color 0.2s, background-color 0.2s",
+        ...outerStyle
       }}
     >
       {(title || action) && (
-        <div style={{ 
-          padding: "1.25rem 1.5rem", 
+        <div style={{
+          padding: "1rem 1.25rem",
           borderBottom: "1px solid var(--color-border)",
           display: "flex",
           justifyContent: "space-between",
@@ -27,7 +30,7 @@ export function Card({ children, className = "", padding = "1.5rem", title, acti
           {action && <div>{action}</div>}
         </div>
       )}
-      <div style={{ padding: padding, flex: 1 }}>
+      <div style={{ padding: stylePadding ?? padding, flex: 1 }}>
         {children}
       </div>
     </div>
@@ -78,11 +81,11 @@ export function StatsCard({ title, value, subtext, color = "primary", trend }) {
     <div style={{
       background: currentStyle.gradient,
       borderRadius: "16px",
-      padding: "1.25rem",
+      padding: "1.1rem",
       display: "flex",
       flexDirection: "column",
       justifyContent: "space-between",
-      height: "140px",
+      minHeight: "132px",
       position: "relative",
       overflow: "hidden",
       boxShadow: "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05)",

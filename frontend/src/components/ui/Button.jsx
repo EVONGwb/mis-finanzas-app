@@ -74,7 +74,7 @@ export function Button({
     alignItems: "center",
     justifyContent: "center",
     gap: "0.5rem",
-    borderRadius: "var(--radius-full)", // Modern pill buttons
+    borderRadius: "11px",
     fontWeight: 600,
     transition: "all 0.2s cubic-bezier(0.4, 0, 0.2, 1)",
     cursor: disabled || isLoading ? "not-allowed" : "pointer",

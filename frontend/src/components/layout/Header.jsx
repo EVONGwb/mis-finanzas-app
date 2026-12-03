@@ -13,7 +13,7 @@ export function Header({ onMenuClick, user }) {
   };
 
   return (
-    <header style={{
+    <header className="app-header" style={{
       height: "80px",
       backgroundColor: "var(--color-glass-bg)",
       display: "flex",
@@ -33,6 +33,7 @@ export function Header({ onMenuClick, user }) {
           type="button"
           onClick={onMenuClick}
           className="md-hidden"
+          aria-label="Abrir menú"
           style={{
             background: "transparent",
             border: "1px solid var(--color-glass-border)",
@@ -99,7 +100,7 @@ export function Header({ onMenuClick, user }) {
 
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
         {/* Currency Selector (Direct Access) */}
-        <div style={{ 
+        <div className="app-currency-control" style={{
           position: "relative", 
           display: "flex", 
           alignItems: "center", 
@@ -139,8 +140,11 @@ export function Header({ onMenuClick, user }) {
         </div>
 
         {/* User Avatar */}
-        <div 
-          onClick={() => navigate('/profile')} 
+        <button
+          type="button"
+          onClick={() => navigate('/profile')}
+          aria-label="Abrir ajustes de perfil"
+          className="app-profile-button"
           style={{ 
             display: "flex", 
             alignItems: "center", 
@@ -160,7 +164,7 @@ export function Header({ onMenuClick, user }) {
           }}>
              {user?.name ? user.name.substring(0, 2).toUpperCase() : "PM"}
           </div>
-        </div>
+        </button>
       </div>
     </header>
   );

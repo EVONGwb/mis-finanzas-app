@@ -12,8 +12,8 @@ export function Badge({ children, variant = "default" }) {
     <span style={{
       backgroundColor: style.bg,
       color: style.color,
-      padding: "0.25rem 0.75rem",
-      borderRadius: "var(--radius-full)",
+      padding: "0.25rem 0.55rem",
+      borderRadius: "8px",
       fontSize: "0.75rem",
       fontWeight: 600,
       display: "inline-block"

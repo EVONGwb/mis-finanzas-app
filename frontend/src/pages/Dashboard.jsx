@@ -1,170 +1,137 @@
-import { useEffect, useState } from "react";
+import { createElement, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { apiFetch } from "../lib/api";
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  Wallet, 
-  CreditCard, 
-  Home, 
-  Building2, 
-  Target, 
-  FileText, 
-  Settings, 
+import {
+  ArrowUpRight,
+  Banknote,
+  BriefcaseBusiness,
   ChevronDown,
-  HandCoins
+  ChevronRight,
+  FileText,
+  HandCoins,
+  Home,
+  Settings,
+  Target,
+  TrendingDown
 } from "lucide-react";
+import { apiFetch } from "../lib/api";
 import { Skeleton } from "../components/ui/Skeleton";
+import { useCurrency } from "../context/CurrencyContext";
+
+const secondaryItems = [
+  { title: "Banco manual", description: "Saldo y movimientos", icon: Banknote, link: "/bank", color: "blue" },
+  { title: "Ingresos", description: "Registro de ingresos", icon: ArrowUpRight, link: "/incomes", color: "green" },
+  { title: "Objetivos", description: "Metas personales", icon: Target, link: "/goals", color: "teal" },
+  { title: "Reportes", description: "Resumen y estadísticas", icon: FileText, link: "/reports", color: "slate" },
+  { title: "Ajustes", description: "Perfil y configuración", icon: Settings, link: "/profile", color: "slate" },
+];
+
+function DashboardTile({ title, description, icon, link, color, badge }) {
+  return (
+    <Link className={`dashboard-tile ${color}`} to={link}>
+      <span className="dashboard-tile-heading">
+        <span className="dashboard-tile-title">{icon && createElement(icon, { size: 22, strokeWidth: 2.5 })}<strong>{title}</strong></span>
+        <ChevronRight size={17} strokeWidth={2.7} />
+      </span>
+      <span className="dashboard-tile-description">{description}</span>
+      {badge > 0 && <span className="dashboard-tile-badge">{badge}</span>}
+      <span className="dashboard-card-glow" aria-hidden="true" />
+    </Link>
+  );
+}
 
 export default function Dashboard() {
-  const [loading, setLoading] = useState(true);
+  const { formatCurrency } = useCurrency();
   const [user, setUser] = useState(null);
   const [homeBadge, setHomeBadge] = useState(0);
+  const [openMore, setOpenMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [accountTotals, setAccountTotals] = useState({ credits: null, debts: null });
 
   useEffect(() => {
-    (async () => {
+    let active = true;
+
+    const loadDashboard = async () => {
       try {
         const storedUser = localStorage.getItem("user");
         if (storedUser) {
-          setUser(JSON.parse(storedUser));
+          if (active) setUser(JSON.parse(storedUser));
         } else {
-           const resUser = await apiFetch("/auth/me");
-           if (resUser.data) {
-             setUser(resUser.data);
-             localStorage.setItem("user", JSON.stringify(resUser.data));
-           }
+          const response = await apiFetch("/auth/me");
+          if (active && response.data) {
+            setUser(response.data);
+            localStorage.setItem("user", JSON.stringify(response.data));
+          }
         }
 
-        // Fetch pending shopping items count for badge
-        const resHome = await apiFetch("/home");
-        if (resHome.data?.home?.shoppingList) {
-          const pendingCount = resHome.data.home.shoppingList.filter(i => !i.isBought).length;
-          setHomeBadge(pendingCount);
-        }
+        const [homeResult, creditsResult, debtsResult] = await Promise.allSettled([
+          apiFetch("/home"),
+          apiFetch("/credits"),
+          apiFetch("/debts")
+        ]);
 
-      } catch (e) {
-        console.error(e);
+        if (!active) return;
+        const home = homeResult.status === "fulfilled" ? homeResult.value.data?.home : null;
+        const credits = creditsResult.status === "fulfilled" ? creditsResult.value.data?.summary?.totalPending : null;
+        const debts = debtsResult.status === "fulfilled" ? debtsResult.value.data?.summary?.totalPending : null;
+
+        if (Array.isArray(home?.shoppingList)) {
+          setHomeBadge(home.shoppingList.filter((item) => !item.isBought).length);
+        }
+        setAccountTotals({ credits, debts });
+      } catch (error) {
+        console.error("Error loading dashboard:", error);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
-    })();
+    };
+
+    loadDashboard();
+    return () => { active = false; };
   }, []);
 
-  const menuItems = [
-    { title: "Banco", icon: Wallet, bg: "linear-gradient(135deg, #2563EB 0%, #3B82F6 100%)", glowWeak: "rgba(147, 197, 253, 0.52)", glowStrong: "rgba(59, 130, 246, 0.98)", link: "/bank", desc: "Saldo y movimientos", fullWidth: true },
-    { title: "H & C", icon: Building2, bg: "linear-gradient(135deg, #059669 0%, #10B981 100%)", glowWeak: "rgba(110, 231, 183, 0.48)", glowStrong: "rgba(16, 185, 129, 0.98)", link: "/deliveries", desc: "Horas y cobros" },
-    { title: "Gastos", icon: TrendingDown, bg: "linear-gradient(135deg, #DC2626 0%, #EF4444 100%)", glowWeak: "rgba(252, 165, 165, 0.52)", glowStrong: "rgba(239, 68, 68, 0.98)", link: "/expenses", desc: "Controla tus gastos" },
-    { title: "Me Deben", icon: HandCoins, bg: "linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)", glowWeak: "rgba(147, 197, 253, 0.48)", glowStrong: "rgba(37, 99, 235, 0.98)", link: "/credits", desc: "Cuentas y cobros" }, 
-    { title: "Deudas", icon: CreditCard, bg: "linear-gradient(135deg, #7C3AED 0%, #8B5CF6 100%)", glowWeak: "rgba(196, 181, 253, 0.52)", glowStrong: "rgba(139, 92, 246, 0.98)", link: "/debts", desc: "Control de deudas" },
-    { title: "Hogar", icon: Home, bg: "linear-gradient(135deg, #D97706 0%, #F59E0B 100%)", glowWeak: "rgba(253, 186, 116, 0.52)", glowStrong: "rgba(245, 158, 11, 0.98)", link: "/home", desc: "Compras en pareja", badge: homeBadge > 0 ? homeBadge : null },
-    { title: "Objetivos", icon: Target, bg: "linear-gradient(135deg, #059669 0%, #34D399 100%)", glowWeak: "rgba(167, 243, 208, 0.52)", glowStrong: "rgba(52, 211, 153, 0.98)", link: "/goals", desc: "Metas de ahorro" },
-    { title: "Reportes", icon: FileText, bg: "linear-gradient(135deg, #475569 0%, #64748B 100%)", glowWeak: "rgba(203, 213, 225, 0.42)", glowStrong: "rgba(148, 163, 184, 0.92)", link: "/reports", desc: "Estadísticas" },
-    { title: "Ajustes", icon: Settings, bg: "linear-gradient(135deg, #1F2937 0%, #374151 100%)", glowWeak: "rgba(148, 163, 184, 0.36)", glowStrong: "rgba(203, 213, 225, 0.82)", link: "/profile", desc: "Configuración", fullWidth: true },
-  ];
+  const month = new Date().toLocaleString("es-ES", { month: "long" });
 
   return (
     <div className="animate-fade-in dashboard-home">
-      
-      {/* HEADER */}
       <div className="dashboard-home-header">
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", width: "100%", justifyContent: "space-between" }}>
-           <h1 className="dashboard-home-title">
-             Hola, {user?.name?.split(' ')[0] || "Prudencio"} 👋
-           </h1>
-           
-           {/* Month Selector Compact */}
-           <div className="dashboard-month-pill">
-             <span style={{ textTransform: "capitalize" }}>{new Date().toLocaleString('es-ES', { month: 'long' })}</span>
-             <ChevronDown size={14} />
-           </div>
+        <div>
+          <h1 className="dashboard-home-title">Hola, {user?.name?.split(" ")[0] || "Prudencio"} 👋</h1>
+          <p>Ten tus cuentas personales al día.</p>
         </div>
+        <div className="dashboard-month-pill"><span>{month}</span><ChevronDown size={14} /></div>
       </div>
-      
-      {/* GRID MENU */}
-      <div className="dashboard-menu-grid">
+
+      <section className="dashboard-account-card" aria-labelledby="dashboard-account-heading">
+        <div className="dashboard-account-heading">
+          <span><HandCoins size={23} strokeWidth={2.4} /><strong id="dashboard-account-heading">Cuentas con personas</strong></span>
+          <span className="dashboard-account-note">Préstamos y devoluciones personales</span>
+        </div>
+        <div className="dashboard-account-links">
+          <Link to="/credits"><span>Me deben</span><strong>{loading || accountTotals.credits === null ? "Abrir cuentas" : formatCurrency(accountTotals.credits)}</strong><ChevronRight size={17} /></Link>
+          <Link to="/debts"><span>Debo</span><strong>{loading || accountTotals.debts === null ? "Ver deudas" : formatCurrency(accountTotals.debts)}</strong><ChevronRight size={17} /></Link>
+        </div>
+      </section>
+
+      <div className="dashboard-menu-grid dashboard-core-grid">
         {loading ? (
-          Array(6).fill(0).map((_, i) => <Skeleton key={i} height="var(--dashboard-card-height)" borderRadius="18px" />)
+          [0, 1, 2].map((item) => <Skeleton key={item} height="106px" borderRadius="16px" />)
         ) : (
-          menuItems.map((item, index) => (
-            <Link 
-              key={index} 
-              to={item.link}
-              style={{
-                textDecoration: "none",
-                color: "var(--color-on-accent)",
-                position: "relative",
-                overflow: "hidden",
-                gridColumn: item.fullWidth ? "span 2" : "span 1"
-              }}
-            >
-              <div className="dashboard-menu-card" style={{
-                background: item.bg,
-                boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
-                transition: "transform 0.1s ease-in-out",
-                cursor: "pointer",
-                position: "relative",
-                "--card-glow-weak": item.glowWeak,
-                "--card-glow-strong": item.glowStrong
-              }}
-              onMouseDown={(e) => e.currentTarget.style.transform = "scale(0.97)"}
-              onMouseUp={(e) => e.currentTarget.style.transform = "scale(1)"}
-              onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"}
-              >
-                {/* Glow Effect Bottom */}
-                <div className="dashboard-card-glow"></div>
-
-                {/* Badge if exists */}
-                {item.badge && (
-                  <div style={{
-                    position: "absolute",
-                    top: "-5px",
-                    right: "-5px",
-                    backgroundColor: "var(--color-danger)",
-                    color: "var(--color-on-accent)",
-                    borderRadius: "50%",
-                    width: "24px",
-                    height: "24px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: "0.75rem",
-                    fontWeight: "bold",
-                    border: "2px solid var(--color-on-accent)",
-                    zIndex: 10
-                  }}>
-                    {item.badge}
-                  </div>
-                )}
-
-                <div style={{ 
-                  display: "flex", 
-                  justifyContent: "space-between", 
-                  alignItems: "center",
-                  marginBottom: "0.25rem"
-                }}>
-                   {/* Icon Wrapper */}
-                   <div className="dashboard-card-heading">
-                      <item.icon className="dashboard-card-icon" strokeWidth={2.5} color="var(--color-on-accent)" />
-                      <h3 className="dashboard-card-title">
-                        {item.title}
-                      </h3>
-                   </div>
-                </div>
-                
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-                  <p className="dashboard-card-desc">
-                    {item.desc}
-                  </p>
-                  <div style={{ opacity: 0.8 }}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6"/></svg>
-                  </div>
-                </div>
-              </div>
-            </Link>
-          ))
+          <>
+            <DashboardTile title="H & C" description="Horas y cobros" icon={BriefcaseBusiness} link="/deliveries" color="green" />
+            <DashboardTile title="Gastos" description="Controla tus gastos" icon={TrendingDown} link="/expenses" color="red" />
+            <DashboardTile title="Hogar" description="Lista y gastos compartidos" icon={Home} link="/home" color="orange" badge={homeBadge} />
+          </>
         )}
       </div>
 
+      <section className="dashboard-more-section">
+        <button className="dashboard-more-toggle" aria-expanded={openMore} onClick={() => setOpenMore((open) => !open)}>
+          <span>Más apartados</span><ChevronDown size={17} className={openMore ? "is-open" : ""} />
+        </button>
+        {openMore && <div className="dashboard-menu-grid dashboard-secondary-grid">
+          {secondaryItems.map((item) => <DashboardTile key={item.link} {...item} />)}
+        </div>}
+      </section>
     </div>
   );
 }
