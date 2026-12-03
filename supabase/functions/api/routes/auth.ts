@@ -63,20 +63,15 @@ async function googleProfile(context: ApiContext): Promise<{ email: string; name
     }
     profile = claims;
   } else {
-    const tokenInfoUrl = new URL("https://oauth2.googleapis.com/tokeninfo");
-    tokenInfoUrl.searchParams.set("access_token", accessToken);
-    const tokenResponse = await fetch(tokenInfoUrl, { signal: AbortSignal.timeout(8000) });
-    if (!tokenResponse.ok) throw new ApiError(401, "Token de Google inválido");
-    claims = await tokenResponse.json();
-    if (claims.aud && claims.aud !== clientId) throw new ApiError(401, "Token de Google inválido");
-
-    const profileResponse = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+    const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(8000)
     });
     if (!profileResponse.ok) throw new ApiError(401, "Token de Google inválido");
     profile = await profileResponse.json();
-    if (profile.email_verified !== true) throw new ApiError(401, "La cuenta de Google no tiene el email verificado");
+    if (profile.email_verified !== true && profile.email_verified !== "true") {
+      throw new ApiError(401, "La cuenta de Google no tiene el email verificado");
+    }
   }
 
   const email = String(profile.email || "").toLowerCase();
