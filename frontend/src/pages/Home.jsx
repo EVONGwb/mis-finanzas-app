@@ -1,14 +1,13 @@
 import { useState, useEffect } from "react";
 import { apiFetch } from "../lib/api";
 import { getToken } from "../lib/auth";
-import { Card } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
 import { Modal } from "../components/ui/Modal";
 import { Input } from "../components/ui/Input";
-import { Table, TableRow, TableCell } from "../components/ui/Table";
 import { Badge } from "../components/ui/Badge";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useCurrency } from "../context/CurrencyContext";
+import "./home.css";
 import { 
   Home as HomeIcon, 
   ShoppingCart, 
@@ -20,7 +19,11 @@ import {
   Edit2, 
   UserPlus,
   UserMinus,
-  AlertCircle
+  AlertCircle,
+  ChevronRight,
+  Users,
+  ClipboardList,
+  CircleCheck
 } from "lucide-react";
 
 const FOOD_IMAGES = {
@@ -112,6 +115,8 @@ export default function Home() {
   const [shoppingList, setShoppingList] = useState([]);
   const [inventory, setInventory] = useState([]);
   const [history, setHistory] = useState([]);
+  const [inventoryLoaded, setInventoryLoaded] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
 
   // Modal States
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -145,7 +150,11 @@ export default function Home() {
 
   useEffect(() => {
     if (homeData?.home) {
-      if (activeTab === "list") fetchShoppingList();
+      if (activeTab === "list") {
+        fetchShoppingList();
+        fetchInventory();
+        fetchHistory();
+      }
       if (activeTab === "inventory") fetchInventory();
       if (activeTab === "history") fetchHistory();
     }
@@ -166,6 +175,7 @@ export default function Home() {
   const fetchInventory = async () => {
     const res = await apiFetch("/home/inventory", { token: getToken() });
     setInventory(res.data);
+    setInventoryLoaded(true);
   };
 
   const fetchShoppingList = async () => {
@@ -176,6 +186,7 @@ export default function Home() {
   const fetchHistory = async () => {
     const res = await apiFetch("/home/history", { token: getToken() });
     setHistory(res.data);
+    setHistoryLoaded(true);
   };
 
   // --- HANDLERS ---
@@ -356,6 +367,8 @@ export default function Home() {
       setIsBuyModalOpen(false);
       setSelectedItemToBuy(null);
       fetchShoppingList();
+      fetchInventory();
+      fetchHistory();
     } catch (error) {
       alert(error.message);
     } finally {
@@ -390,233 +403,271 @@ export default function Home() {
 
   // --- RENDER ---
 
-  if (loading) return <div className="p-4"><Skeleton height="300px" /></div>;
+  if (loading) return <div className="home-loading"><Skeleton height="300px" borderRadius="18px" /></div>;
 
   // 1. SIN HOGAR: PANTALLA DE VINCULACIÓN (Eliminada - Ahora siempre hay hogar)
   if (!homeData?.home) return null;
 
-  // 2. CON HOGAR: DASHBOARD
+  // 2. CON HOGAR: panel compartido
+  const memberList = homeData.home.members || [];
+  const currentUser = JSON.parse(localStorage.getItem("user") || "null");
+  const lowStockCount = inventory.filter((product) => Number(product.stock) <= Number(product.minStock)).length;
+  const initials = (name = "") => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
+  const formatShortDate = (date) => new Date(date).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+
   return (
-    <div className="animate-fade-in" style={{ paddingBottom: "5rem" }}>
-      {/* Header */}
-      <div style={{ marginBottom: "2rem", display: "flex", flexDirection: "column", gap: "1rem" }}>
-        {/* Cabecera con Nombre y Botones */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "1rem" }}>
-          <div>
-            <h1 style={{ 
-              fontWeight: "bold", 
-              display: "flex", 
-              alignItems: "center", 
-              gap: "0.5rem",
-              fontSize: homeData.home.name.length > 15 ? "1.25rem" : "1.875rem",
-              whiteSpace: "nowrap"
-            }}>
-              <HomeIcon className="text-primary" /> 
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{homeData.home.name}</span>
-              <Button size="icon" variant="ghost" onClick={() => { setNewName(homeData.home.name); setIsNameModalOpen(true); }} title="Editar nombre">
-                <Edit2 size={16} />
-              </Button>
-            </h1>
-            <p style={{ color: "var(--color-text-secondary)", fontSize: "0.875rem" }}>
-              Miembros ({homeData.home.members.length}/4): {homeData.home.members.map(m => m.name).join(", ")}
-            </p>
+    <div className="home-page animate-fade-in">
+      <header className="home-header">
+        <div className="home-heading">
+          <div className="home-heading-icon"><HomeIcon size={24} strokeWidth={2.2} /></div>
+          <div className="home-heading-copy">
+            <p className="home-eyebrow">CASA COMPARTIDA</p>
+            <div className="home-title-row">
+              <h1 title={homeData.home.name}>{homeData.home.name}</h1>
+              <button
+                className="home-icon-button"
+                type="button"
+                onClick={() => { setNewName(homeData.home.name); setIsNameModalOpen(true); }}
+                title="Cambiar nombre del hogar"
+                aria-label="Cambiar nombre del hogar"
+              ><Edit2 size={16} /></button>
+            </div>
+            <p className="home-subtitle">La lista de la compra, coordinada entre todos.</p>
           </div>
-          
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            {/* Botón de vincular si no está lleno */}
-            {homeData.home.members.length < 4 && !homeData.pendingRequest && (
-              <Button size="sm" variant="outline" onClick={() => setIsLinkModalOpen(true)}>
-                <UserPlus size={16} style={{ marginRight: "0.5rem" }} /> Invitar Miembro
+        </div>
+
+        <div className="home-header-tools">
+          <div className="home-members" aria-label={`${memberList.length} miembros del hogar`}>
+            <div className="home-avatar-stack">
+              {memberList.slice(0, 4).map((member, index) => (
+                <span className={`home-avatar home-avatar-${index % 4}`} key={member._id || member.name || index} title={member.name || "Miembro"}>
+                  {initials(member.name)}
+                </span>
+              ))}
+            </div>
+            <span><strong>{memberList.length}</strong><small>miembro{memberList.length === 1 ? "" : "s"}</small></span>
+          </div>
+          <div className="home-header-actions">
+            {memberList.length < 4 && !homeData.pendingRequest && (
+              <Button size="sm" variant="outline" className="home-invite-button" onClick={() => setIsLinkModalOpen(true)}>
+                <UserPlus size={16} /> Invitar
               </Button>
             )}
-
-            {homeData.home.members.length > 1 && (
-              <Button size="sm" variant="outline" style={{ borderColor: "var(--color-danger)", color: "var(--color-danger)" }} onClick={handleLeaveHome}>
-                <UserMinus size={16} style={{ marginRight: "0.5rem" }} /> Desvincular
+            {memberList.length > 1 && (
+              <Button size="sm" variant="ghost" className="home-leave-button" onClick={handleLeaveHome} title="Desvincular este hogar">
+                <UserMinus size={16} /><span>Salir</span>
               </Button>
             )}
           </div>
         </div>
+      </header>
 
-        {/* Notificación de solicitud pendiente */}
-        {homeData.pendingRequest && (
-          <div style={{ backgroundColor: "var(--color-warning-bg)", padding: "1rem", borderRadius: "var(--radius-md)", border: "1px solid var(--color-warning-border)" }}>
-            <h3 style={{ fontWeight: "bold", color: "var(--color-warning-text)", marginBottom: "0.5rem", fontSize: "0.875rem" }}>Solicitud de Vinculación</h3>
-            {homeData.pendingRequest.toUser._id === JSON.parse(localStorage.getItem("user"))._id ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-                <p style={{ fontSize: "0.875rem" }}>
-                  <strong>{homeData.pendingRequest.fromUser.name}</strong> quiere compartir hogar contigo. Al aceptar, tus datos se fusionarán con los suyos.
-                </p>
-                <div style={{ display: "flex", gap: "0.5rem" }}>
-                  <Button size="sm" onClick={() => handleRespondRequest(homeData.pendingRequest._id, "accept")}>Aceptar y Fusionar</Button>
-                  <Button size="sm" variant="ghost" onClick={() => handleRespondRequest(homeData.pendingRequest._id, "reject")}>Rechazar</Button>
-                </div>
+      {homeData.pendingRequest && (
+        <section className="home-request-banner" aria-labelledby="home-request-title">
+          <div className="home-request-icon"><Users size={18} /></div>
+          <div className="home-request-copy">
+            <h2 id="home-request-title">Solicitud para compartir hogar</h2>
+            {homeData.pendingRequest.toUser?._id === currentUser?._id ? (
+              <p><strong>{homeData.pendingRequest.fromUser?.name || "Un usuario"}</strong> quiere compartir su lista e inventario contigo. Al aceptar, los datos de ambos hogares se fusionarán.</p>
+            ) : (
+              <p>Esperando la respuesta de <strong>{homeData.pendingRequest.toUser?.name || "la otra persona"}</strong>.</p>
+            )}
+          </div>
+          {homeData.pendingRequest.toUser?._id === currentUser?._id && (
+            <div className="home-request-actions">
+              <Button size="sm" onClick={() => handleRespondRequest(homeData.pendingRequest._id, "accept")}>Aceptar y fusionar</Button>
+              <Button size="sm" variant="ghost" onClick={() => handleRespondRequest(homeData.pendingRequest._id, "reject")}>Rechazar</Button>
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="home-summary" aria-label="Resumen del hogar">
+        <div className="home-summary-item home-summary-coral">
+          <span className="home-summary-icon"><ShoppingCart size={17} /></span>
+          <span className="home-summary-label">Por comprar</span>
+          <strong>{shoppingList.length}</strong>
+          <small>artículos pendientes</small>
+        </div>
+        <div className="home-summary-item home-summary-amber">
+          <span className="home-summary-icon"><AlertCircle size={17} /></span>
+          <span className="home-summary-label">Stock bajo</span>
+          <strong>{inventoryLoaded ? lowStockCount : "—"}</strong>
+          <small>{inventoryLoaded ? "productos para reponer" : "consultando inventario"}</small>
+        </div>
+        <div className="home-summary-item home-summary-blue">
+          <span className="home-summary-icon"><Package size={17} /></span>
+          <span className="home-summary-label">Inventario</span>
+          <strong>{inventoryLoaded ? inventory.length : "—"}</strong>
+          <small>productos registrados</small>
+        </div>
+      </section>
+
+      <nav className="home-tabs" role="tablist" aria-label="Secciones del hogar">
+        <button type="button" role="tab" aria-selected={activeTab === "list"} className={activeTab === "list" ? "active" : ""} onClick={() => setActiveTab("list")}>
+          <ShoppingCart size={17} /><span>Lista</span><em>{shoppingList.length}</em>
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === "inventory"} className={activeTab === "inventory" ? "active" : ""} onClick={() => setActiveTab("inventory")}>
+          <Package size={17} /><span>Inventario</span>
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === "history"} className={activeTab === "history" ? "active" : ""} onClick={() => setActiveTab("history")}>
+          <History size={17} /><span>Historial</span>
+        </button>
+      </nav>
+
+      {activeTab === "list" && (
+        <div className="home-list-layout animate-fade-in" role="tabpanel">
+          <section className="home-panel home-list-panel">
+            <div className="home-panel-heading">
+              <div><p className="home-panel-kicker">ORGANIZACIÓN DIARIA</p><h2>Lista compartida</h2><p>Lo que hace falta en casa, sin duplicar compras.</p></div>
+              <Button className="home-add-button" onClick={() => setIsItemModalOpen(true)}><Plus size={17} /> Añadir artículo</Button>
+            </div>
+
+            {shoppingList.length ? (
+              <div className="home-shopping-list">
+                {shoppingList.map((item) => (
+                  <article className="home-shopping-row" key={item._id}>
+                    <div className="home-product-image"><img src={getFoodImage(item.productName)} onError={handleImageError} alt="" /></div>
+                    <div className="home-shopping-info">
+                      <h3>{item.productName}</h3>
+                      <p><span>{item.quantity} {item.unit}</span><i aria-hidden="true">·</i><span>Añadido por {item.addedBy?.name || "un miembro"}</span></p>
+                    </div>
+                    <div className="home-shopping-actions">
+                      <Button size="sm" className="home-buy-button" onClick={() => openBuyModal(item)} aria-label={`Anotar compra de ${item.productName}`}>
+                        <Check size={16} /><span>Anotar compra</span>
+                      </Button>
+                      <Button size="icon" variant="ghost" className="home-delete-button" onClick={() => handleDeleteItem(item._id)} title={`Quitar ${item.productName}`} aria-label={`Quitar ${item.productName} de la lista`}>
+                        <Trash2 size={17} />
+                      </Button>
+                    </div>
+                  </article>
+                ))}
               </div>
             ) : (
-              <p style={{ fontSize: "0.875rem" }}>Esperando respuesta de <strong>{homeData.pendingRequest.toUser.name}</strong>...</p>
+              <div className="home-empty-state">
+                <span className="home-empty-icon"><ClipboardList size={25} /></span>
+                <h3>La lista está al día</h3>
+                <p>Añade lo que haga falta y aparecerá aquí para todos los miembros.</p>
+                <Button variant="outline" onClick={() => setIsItemModalOpen(true)}><Plus size={16} /> Añadir primer artículo</Button>
+              </div>
             )}
-          </div>
-        )}
+          </section>
 
-        {/* Tabs - Debajo de todo lo anterior */}
-        <div style={{ display: "flex", gap: "0.5rem", overflowX: "auto", paddingBottom: "0.5rem", marginTop: "0.5rem" }}>
-          <Button 
-            variant={activeTab === "list" ? "primary" : "ghost"} 
-            onClick={() => setActiveTab("list")}
-            size="sm"
-          >
-            <ShoppingCart size={16} style={{ marginRight: "0.5rem" }} /> Lista Compra
-          </Button>
-          <Button 
-            variant={activeTab === "inventory" ? "primary" : "ghost"} 
-            onClick={() => setActiveTab("inventory")}
-            size="sm"
-          >
-            <Package size={16} style={{ marginRight: "0.5rem" }} /> Inventario
-          </Button>
-          <Button 
-            variant={activeTab === "history" ? "primary" : "ghost"} 
-            onClick={() => setActiveTab("history")}
-            size="sm"
-          >
-            <History size={16} style={{ marginRight: "0.5rem" }} /> Historial
-          </Button>
-        </div>
-      </div>
-
-      {/* VISTAS */}
-      {activeTab === "list" && (
-        <div className="animate-fade-in">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-            <h3 style={{ fontWeight: "bold" }}>Pendiente ({shoppingList.length})</h3>
-            <Button size="sm" onClick={() => setIsItemModalOpen(true)}><Plus size={16} /> Añadir</Button>
-          </div>
-          
-          <div style={{ display: "grid", gap: "1rem" }}>
-            {shoppingList.map(item => (
-              <Card key={item._id} padding="1rem">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                    <div style={{ width: "40px", height: "40px", flexShrink: 0 }}>
-                      <img src={getFoodImage(item.productName)} onError={handleImageError} alt={item.productName} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                    </div>
-                    <div>
-                      <span style={{ fontWeight: 600, fontSize: "1.1rem" }}>{item.productName}</span>
-                      <div style={{ fontSize: "0.875rem", color: "var(--color-text-secondary)" }}>
-                        {item.quantity} {item.unit} • Por: {item.addedBy?.name}
-                      </div>
-                    </div>
+          <aside className="home-panel home-recent-panel">
+            <div className="home-recent-heading"><div><p className="home-panel-kicker">REGISTRO MANUAL</p><h2>Compras recientes</h2></div><button type="button" className="home-text-link" onClick={() => setActiveTab("history")}>Ver todo <ChevronRight size={15} /></button></div>
+            {history.slice(0, 4).length ? (
+              <div className="home-recent-list">
+                {history.slice(0, 4).map((entry) => (
+                  <div className="home-recent-row" key={entry._id}>
+                    <span className="home-recent-check"><CircleCheck size={16} /></span>
+                    <div className="home-recent-copy"><strong>{entry.productName}</strong><span>{entry.quantity} {entry.unit} · {entry.buyer?.name || "Miembro"}</span></div>
+                    <time dateTime={entry.date}>{formatShortDate(entry.date)}</time>
                   </div>
-                  <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <Button size="sm" variant="outline" style={{ color: "var(--color-success)", borderColor: "var(--color-success)" }} onClick={() => openBuyModal(item)}>
-                      <Check size={16} />
-                    </Button>
-                    <Button size="sm" variant="ghost" style={{ color: "var(--color-danger)" }} onClick={() => handleDeleteItem(item._id)}>
-                      <Trash2 size={16} />
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-            ))}
-            {shoppingList.length === 0 && <p style={{ textAlign: "center", color: "var(--color-text-secondary)" }}>Lista vacía</p>}
-          </div>
+                ))}
+              </div>
+            ) : (
+              <div className="home-recent-empty"><History size={20} /><span>{historyLoaded ? "Las compras registradas aparecerán aquí." : "Cargando compras recientes…"}</span></div>
+            )}
+          </aside>
         </div>
       )}
 
       {activeTab === "inventory" && (
-        <div className="animate-fade-in">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-            <h3 style={{ fontWeight: "bold" }}>Stock ({inventory.length})</h3>
-            <Button size="sm" onClick={() => setIsProductModalOpen(true)}><Plus size={16} /> Nuevo Producto</Button>
+        <section className="home-panel home-inventory-panel animate-fade-in" role="tabpanel">
+          <div className="home-panel-heading">
+            <div><p className="home-panel-kicker">DESPENSA DE CASA</p><h2>Inventario</h2><p>Controla lo que hay y pide lo que está por terminarse.</p></div>
+            <Button className="home-add-button" onClick={() => setIsProductModalOpen(true)}><Plus size={17} /> Nuevo producto</Button>
           </div>
-
-          <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }}>
-            {inventory.map(prod => {
-              const isLow = prod.stock <= prod.minStock;
-              return (
-                <Card key={prod._id} padding="1rem">
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.5rem", alignItems: "center" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                      <div style={{ width: "48px", height: "48px", flexShrink: 0 }}>
-                        <img src={getFoodImage(prod.name)} onError={handleImageError} alt={prod.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                      </div>
-                      <span style={{ fontWeight: 600, cursor: "pointer" }} onClick={() => handleEditProduct(prod)}>{prod.name}</span>
+          {inventory.length ? (
+            <div className="home-inventory-grid">
+              {inventory.map((prod) => {
+                const isLow = Number(prod.stock) <= Number(prod.minStock);
+                const fill = Math.min(100, Math.max(0, (Number(prod.stock) / Math.max(Number(prod.targetStock), 1)) * 100));
+                return (
+                  <article className={`home-inventory-card ${isLow ? "is-low" : ""}`} key={prod._id}>
+                    <div className="home-inventory-card-top">
+                      <div className="home-product-image"><img src={getFoodImage(prod.name)} onError={handleImageError} alt="" /></div>
+                      <button type="button" className="home-product-title" onClick={() => handleEditProduct(prod)} title={`Editar ${prod.name}`}>{prod.name}<Edit2 size={14} /></button>
+                      {isLow && <Badge variant="warning">Reponer</Badge>}
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
-                      <input 
-                        type="number" 
+                    <label className="home-stock-label" htmlFor={`home-stock-${prod._id}`}>Cantidad disponible</label>
+                    <div className="home-stock-value">
+                      <input
+                        id={`home-stock-${prod._id}`}
+                        type="number"
+                        min="0"
+                        step="0.1"
                         defaultValue={prod.stock}
-                        style={{ 
-                          width: "50px", padding: "2px 4px", fontSize: "0.875rem", 
-                          border: "1px solid var(--color-border)", borderRadius: "4px",
-                          textAlign: "center"
-                        }}
+                        aria-label={`Cantidad disponible de ${prod.name}`}
                         onBlur={(e) => {
                           const val = parseFloat(e.target.value);
-                          if (!isNaN(val) && val !== prod.stock) handleEditStock(prod, val);
+                          if (!isNaN(val) && val !== Number(prod.stock)) handleEditStock(prod, val);
                         }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') e.target.blur();
-                        }}
+                        onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
                       />
-                      <span style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)" }}>{prod.unit}</span>
+                      <span>{prod.unit}</span>
                     </div>
-                  </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--color-text-secondary)", marginBottom: "1rem" }}>
-                    Objetivo: {prod.targetStock} • Mínimo: {prod.minStock}
-                  </div>
-                  {isLow && (
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "var(--color-danger)", fontSize: "0.75rem", marginBottom: "0.5rem" }}>
-                      <AlertCircle size={14} /> Falta reponer ({prod.targetStock - prod.stock} ud)
+                    <div className="home-stock-meter" aria-label={`Stock ${Math.round(fill)} por ciento del objetivo`}><span style={{ width: `${fill}%` }} /></div>
+                    <div className="home-stock-caption"><span>Mínimo {prod.minStock} {prod.unit}</span><span>Objetivo {prod.targetStock} {prod.unit}</span></div>
+                    {isLow && <p className="home-stock-warning"><AlertCircle size={14} /> Faltan {Math.max(0, Number(prod.targetStock) - Number(prod.stock))} {prod.unit} para el objetivo</p>}
+                    <div className="home-inventory-actions">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="home-order-button"
+                        onClick={async () => {
+                          try {
+                            await apiFetch("/home/shopping-list", {
+                              method: "POST", token: getToken(),
+                              body: { productName: prod.name, quantity: Math.max(0.1, Number(prod.targetStock) - Number(prod.stock)), unit: prod.unit }
+                            });
+                            setActiveTab("list");
+                          } catch (error) { alert(error.message); }
+                        }}
+                      ><ShoppingCart size={15} /> Añadir a lista</Button>
+                      <Button size="icon" variant="ghost" className="home-delete-button" onClick={() => handleDeleteProduct(prod._id)} title={`Eliminar ${prod.name}`} aria-label={`Eliminar ${prod.name} del inventario`}><Trash2 size={16} /></Button>
                     </div>
-                  )}
-                  <div style={{ display: "flex", gap: "0.5rem" }}>
-                    <Button 
-                      size="sm" 
-                      variant="outline" 
-                      style={{ flex: 1 }}
-                      onClick={async () => {
-                        // Añadir a lista de compra automáticamente
-                        try {
-                          await apiFetch("/home/shopping-list", {
-                            method: "POST", token: getToken(),
-                            body: { productName: prod.name, quantity: prod.targetStock - prod.stock, unit: prod.unit }
-                          });
-                          // alert("Añadido a lista de compra");
-                          setActiveTab("list");
-                        } catch (e) { alert(e.message); }
-                      }}
-                    >
-                      Pedir
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => handleDeleteProduct(prod._id)}><Trash2 size={16} /></Button>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="home-empty-state">
+              <span className="home-empty-icon home-empty-blue"><Package size={25} /></span>
+              <h3>Empieza tu inventario</h3>
+              <p>Guarda los productos que usáis con frecuencia y recibe avisos cuando toque reponer.</p>
+              <Button variant="outline" onClick={() => setIsProductModalOpen(true)}><Plus size={16} /> Crear producto</Button>
+            </div>
+          )}
+        </section>
       )}
 
       {activeTab === "history" && (
-        <div className="animate-fade-in">
-          <Table headers={["", "Producto", "Cant.", "Precio", "Comprador", "Fecha"]}>
-            {history.map(h => (
-              <TableRow key={h._id}>
-                <TableCell>
-                  <div style={{ width: "32px", height: "32px" }}>
-                    <img src={getFoodImage(h.productName)} onError={handleImageError} alt={h.productName} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                  </div>
-                </TableCell>
-                <TableCell>{h.productName}</TableCell>
-                <TableCell>{h.quantity} {h.unit}</TableCell>
-                <TableCell>{formatCurrency(h.price)}</TableCell>
-                <TableCell>{h.buyer?.name}</TableCell>
-                <TableCell>{new Date(h.date).toLocaleDateString()}</TableCell>
-              </TableRow>
-            ))}
-          </Table>
-        </div>
+        <section className="home-panel home-history-panel animate-fade-in" role="tabpanel">
+          <div className="home-panel-heading">
+            <div><p className="home-panel-kicker">ACTIVIDAD DEL HOGAR</p><h2>Historial de compras</h2><p>Compras registradas manualmente por los miembros.</p></div>
+          </div>
+          {history.length ? (
+            <div className="home-history-list">
+              <div className="home-history-header"><span>Producto</span><span>Cantidad</span><span>Total</span><span>Compró</span><span>Fecha</span></div>
+              {history.map((entry) => (
+                <article className="home-history-row" key={entry._id}>
+                  <div className="home-history-product"><span className="home-product-image"><img src={getFoodImage(entry.productName)} onError={handleImageError} alt="" /></span><strong>{entry.productName}</strong></div>
+                  <span className="home-history-quantity">{entry.quantity} {entry.unit}</span>
+                  <strong className="home-history-price">{formatCurrency(entry.price)}</strong>
+                  <span className="home-history-buyer">{entry.buyer?.name || "Miembro"}</span>
+                  <time dateTime={entry.date}>{new Date(entry.date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })}</time>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="home-empty-state">
+              <span className="home-empty-icon home-empty-blue"><History size={25} /></span>
+              <h3>Aún no hay compras guardadas</h3>
+              <p>Cuando alguien marque un artículo como comprado, aparecerá aquí con su cantidad, precio y fecha.</p>
+            </div>
+          )}
+        </section>
       )}
 
       {/* Modals */}
